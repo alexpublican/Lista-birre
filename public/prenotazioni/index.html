@@ -475,6 +475,31 @@ body.moving .fab,body.vspec .fab{display:none}
 .season button.on{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
 .offrooms{background:var(--hot);border-radius:12px;padding:9px 12px;font-size:13px;margin-bottom:10px}
 .allgrid .r3{display:grid;grid-template-columns:minmax(0,34%);justify-content:center}
+.tabbar button{max-width:130px;font-size:11.5px}
+body.vsheet .wrap{max-width:none}
+.fg-wrap{overflow-x:auto;margin:0 -14px;padding:0 14px 8px;-webkit-overflow-scrolling:touch}
+.fg{display:grid;grid-template-columns:50px repeat(var(--nf),minmax(150px,1fr));min-width:calc(50px + var(--nf)*150px);background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:13px}
+.fg .hd{position:sticky;top:0;background:var(--chip);font-weight:700;padding:8px 8px;border-bottom:1px solid var(--line2);border-left:1px solid var(--line);line-height:1.15;z-index:2}
+.fg .hd small{display:block;font-weight:500;color:var(--muted);font-size:11px}
+.fg .hd:first-child{border-left:0}
+.fg .tn{position:sticky;left:0;z-index:1;background:var(--chip);font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:17px;padding:0 6px;display:flex;flex-direction:column;justify-content:center;border-top:1px solid var(--line);min-height:40px;line-height:1}
+.fg .tn small{font-family:"Barlow",sans-serif;font-size:10px;color:var(--muted);font-weight:600;margin-top:1px}
+.fg .room{grid-column:1 / -1;background:var(--stripe1);font-weight:700;font-size:12.5px;padding:5px 8px;border-top:2px solid var(--line2);color:var(--muted);position:sticky;left:0}
+.fg .cell{border-top:1px solid var(--line);border-left:1px solid var(--line);min-height:40px;text-align:left;padding:4px 8px;display:flex;flex-direction:column;justify-content:center;min-width:0}
+.fg .cell:active{background:var(--paper)}
+.fg .cell.empty::after{content:"+";color:var(--faint);font-size:15px}
+.fg .res{position:relative;margin:2px;border-radius:9px;border-left:4px solid var(--green);background:var(--pairbg);padding:4px 8px 4px 9px;text-align:left;display:flex;flex-direction:column;justify-content:center;min-width:0;z-index:0}
+.fg .res.arr{border-left-color:var(--yellow);background:var(--arrbg)}
+.fg .res.cmd{border-left-color:var(--cmd);background:var(--cmdbg)}
+.fg .res .l1{display:flex;gap:8px;align-items:baseline;min-width:0}
+.fg .res .nm{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.fg .res .px{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:17px}
+.fg .res .ar2{font-weight:600;color:var(--muted);white-space:nowrap}
+.fg .res .l2{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fg .res .jn{font-size:11.5px;color:var(--acc-text);font-weight:600}
+.fg .cl{grid-column:2 / -1;padding:8px;color:var(--danger);font-weight:600;border-top:1px solid var(--line)}
+.fghint{font-size:12.5px;color:var(--muted);margin:0 2px 8px}
+@media print{ }
 /* tema: rifiniture */
 h1{font-size:30px;letter-spacing:.01em}
 h1::after{content:"";display:block;width:34px;height:3px;border-radius:2px;margin-top:3px;background:linear-gradient(90deg,var(--green),var(--yellow),var(--cmd))}
@@ -542,6 +567,8 @@ h1::after{content:"";display:block;width:34px;height:3px;border-radius:2px;margi
 
   </section>
 
+  <section id="sheetView" class="hidden"><div id="sheetGrid"></div></section>
+
   <section id="arrView" class="hidden"><div id="arrList"></div></section>
 
   <section id="specView" class="hidden"><div id="specBody"><div id="spCards"></div>
@@ -561,6 +588,7 @@ h1::after{content:"";display:block;width:34px;height:3px;border-radius:2px;margi
 <button class="fab" id="fab" aria-label="Nuova prenotazione">+</button>
 <nav class="tabbar" id="views">
   <button data-v="map" class="on"><span class="ti">▦</span>Mappa</button>
+  <button data-v="sheet"><span class="ti">▥</span>Foglio</button>
   <button data-v="arr"><span class="ti">⏱</span>Arrivi</button>
   <button data-v="list"><span class="ti">☰</span>Elenco</button>
   <button data-v="week"><span class="ti">▤</span>Settimana</button>
@@ -1159,16 +1187,18 @@ function render(){
   $("#mapView").classList.toggle("hidden",state.view!=="map");
   $("#listView").classList.toggle("hidden",state.view!=="list");
   $("#weekView").classList.toggle("hidden",state.view!=="week");
+  $("#sheetView").classList.toggle("hidden",state.view!=="sheet");
+  document.body.classList.toggle("vsheet",state.view==="sheet");
   $("#arrView").classList.toggle("hidden",state.view!=="arr");
   $("#specView").classList.toggle("hidden",state.view!=="spec");
   document.body.classList.toggle("vspec",state.view==="spec");
   const wk=state.view==="week";
   const cl=closedInfo(state.date,state.serv);
-  const ar=state.view==="arr"||state.view==="spec";
+  const ar=state.view==="arr"||state.view==="spec"||state.view==="sheet";
   $("#fasce").classList.toggle("hidden",wk||ar); $("#stats").classList.toggle("hidden",wk||ar||!!cl);
   document.body.classList.toggle("isclosed",!!cl && !wk);
   $("#closedBar").classList.toggle("hidden",wk||state.view==="spec");
-  if(state.view==="map") renderFloor(); else if(state.view==="list") renderList(); else if(state.view==="arr") renderArrivals(); else if(state.view==="spec") renderSpec(); else renderWeekGrid();
+  if(state.view==="map") renderFloor(); else if(state.view==="list") renderList(); else if(state.view==="arr") renderArrivals(); else if(state.view==="spec") renderSpec(); else if(state.view==="sheet") renderSheet(); else renderWeekGrid();
 }
 
 
@@ -1499,6 +1529,63 @@ $("#season").addEventListener("click",e=>{
   const b=e.target.closest("[data-st]"); if(!b || b.dataset.st===stagione()) return;
   if(b.dataset.armed!=="1"){ document.querySelectorAll("#season button").forEach(x=>x.dataset.armed=""); b.dataset.armed="1"; toast(`Tocca di nuovo per passare a ${STAGIONI[b.dataset.st].nome} per tutto lo staff`); setTimeout(()=>{ b.dataset.armed=""; },4000); return; }
   const c=clData(); c.stagione=b.dataset.st; clSave(c); state.room="all"; render(); toast(`Mappa ${STAGIONI[b.dataset.st].nome}: ${STAGIONI[b.dataset.st].sale.map(id=>ROOMS.find(r=>r.id===id).name).join(", ")}`);
+});
+
+/* ---------- FOGLIO: visione d'insieme come il foglio cartaceo ---------- */
+function renderSheet(){
+  const fs=FASCE, nf=fs.length, list=dayRes().filter(r=>!r.noshow);
+  const cl=closedInfo(state.date,state.serv);
+  let html=`<div class="fghint">${pd(state.date).toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"})}${isSunday(state.date)?(state.serv==="pranzo"?", pranzo":", sera"):""}: tocca una casella vuota per prenotare, una prenotazione per aprirla. Scorri di lato se non vedi tutte le fasce.</div>`;
+  html+=`<div class="fg-wrap"><div class="fg" style="--nf:${nf}">`;
+  html+=`<div class="hd" style="grid-row:1;grid-column:1">Tav.</div>`+fs.map((f,i)=>{
+    const l=list.filter(r=>r.fasce.includes(f.id)); const pax=l.reduce((s,r)=>s+(+r.pax||0),0);
+    return `<div class="hd" style="grid-row:1;grid-column:${i+2}">${f.label} <small>${f.time}${l.length?` · ${pax} cop.`:""}</small></div>`;}).join("");
+  let row=2;
+  AR().forEach(room=>{
+    html+=`<div class="room" style="grid-row:${row}">${room.name}</div>`; row++;
+    if(cl){ html+=`<div class="tn" style="grid-row:${row};grid-column:1">–</div><div class="cl" style="grid-row:${row}">🔒 Chiuso${cl.motivo?": "+esc(cl.motivo):""}</div>`; row++; return; }
+    const tabs=sorted(room.tables), rowOf={}; tabs.forEach((t,i)=>rowOf[t.n]=row+i);
+    const taken={}; // "riga|colonna" già coperta da una prenotazione
+    const blocks=[];
+    list.forEach(r=>{
+      const rows=r.tables.filter(n=>rowOf[n]).map(n=>rowOf[n]).sort((a,b)=>a-b);
+      if(!rows.length) return;
+      const cols=fs.map((f,i)=>r.fasce.includes(f.id)?i+2:0).filter(Boolean);
+      if(!cols.length) return;
+      // gruppi di righe e colonne contigue
+      const runs=a=>a.reduce((acc,x)=>{ const last=acc[acc.length-1]; if(last&&x===last[1]+1) last[1]=x; else acc.push([x,x]); return acc; },[]);
+      const rr=runs(rows), cc=runs(cols);
+      rr.forEach((ry,ri)=>cc.forEach(cx=>{
+        blocks.push({r, ry, cx, first: ri===0});
+        for(let y=ry[0];y<=ry[1];y++) for(let x=cx[0];x<=cx[1];x++) taken[y+"|"+x]=true;
+      }));
+    });
+    tabs.forEach(t=>{
+      const y=rowOf[t.n];
+      html+=`<div class="tn" style="grid-row:${y};grid-column:1">${t.label?esc(t.label):t.n}<small>${t.seats}p</small></div>`;
+      fs.forEach((f,i)=>{ const x=i+2; if(!taken[y+"|"+x]) html+=`<button class="cell empty" style="grid-row:${y};grid-column:${x}" data-t="${t.n}" data-f="${f.id}" aria-label="Prenota tavolo ${t.n}, ${f.label}"></button>`; });
+    });
+    blocks.forEach(({r,ry,cx})=>{
+      const others=r.tables.filter(n=>!(rowOf[n]>=ry[0]&&rowOf[n]<=ry[1]));
+      const st=r.comanda?"cmd":r.arrived?"arr":"";
+      const ico=r.walkin?"🚶":blIcon(r)+(r.banchetto?"🎉":r.tipo==="bere"?"🍺":"")+(r.ric?"🔁":"");
+      const tall=ry[1]>ry[0];
+      html+=`<button class="res ${st}" style="grid-row:${ry[0]} / ${ry[1]+1};grid-column:${cx[0]} / ${cx[1]+1}" data-id="${r.id}">
+        <div class="l1"><span class="nm">${ico?ico+" ":""}${esc(r.cliente)}</span><span class="px">${r.pax}</span><span class="ar2">${esc(r.arrivo||"")}</span></div>
+        ${r.note||r.tel?`<div class="l2">${esc([r.note,r.tel].filter(Boolean).join(" · "))}</div>`:""}
+        ${tall||others.length?`<div class="jn">🔗 ${tall?r.tables.filter(n=>rowOf[n]>=ry[0]&&rowOf[n]<=ry[1]).map(tname).join(" + "):""}${others.length?(tall?" + ":"con ")+others.map(tname).join(" + "):""}</div>`:""}
+      </button>`;
+    });
+    row+=tabs.length;
+  });
+  html+=`</div></div>`;
+  $("#sheetGrid").innerHTML=html;
+}
+$("#sheetGrid").addEventListener("click",e=>{
+  const rb=e.target.closest(".res");
+  if(rb){ const r=dayRes().find(x=>x.id===rb.dataset.id); if(r){ state.fascia=r.fasce.find(f=>FASCE.some(x=>x.id===f))||state.fascia; openSheet(r.tables[0],{res:r}); } return; }
+  const c=e.target.closest(".cell"); if(!c) return;
+  state.fascia=+c.dataset.f; openSheet(c.dataset.t);
 });
 
 /* ---------- EDITOR ---------- */
