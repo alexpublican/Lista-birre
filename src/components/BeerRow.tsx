@@ -107,7 +107,7 @@ export default function BeerRow({
           <span className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
             <BeerTags beer={beer} compact />
             {out && (
-              <span className="rounded-full bg-[#292524] px-2 text-[10px] text-[#A8A29E]">
+              <span className="rounded-full border border-[#EF4444] bg-[#7F1D1D] px-2.5 text-[11px] font-semibold uppercase leading-5 tracking-wide text-[#FEE2E2]">
                 {t("sold_out")}
               </span>
             )}

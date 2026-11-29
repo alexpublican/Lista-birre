@@ -148,13 +148,13 @@ export default function BeerCard({
             "ml-auto inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5",
             beer.disponibile
               ? "border-[#34D399]/30 bg-[#064E3B] text-[#6EE7B7]"
-              : "border-[#57534E] bg-[#292524] text-[#A8A29E]",
+              : "border-[#EF4444] bg-[#7F1D1D] font-semibold text-[#FEE2E2]",
           )}
         >
           <span
             className={cn(
               "size-1.5 rounded-full",
-              beer.disponibile ? "bg-[#34D399] motion-safe:animate-tap-pulse" : "bg-[#78716C]",
+              beer.disponibile ? "bg-[#34D399] motion-safe:animate-tap-pulse" : "bg-[#FCA5A5]",
             )}
           />
           {beer.disponibile ? t("available") : t("sold_out")}
