@@ -59,3 +59,7 @@ Migrazione: `prenotazioni_cerca_cliente`.
 ## Stagioni
 
 La stagione attiva (Invernale: Sala 1, Sala 2, Veranda; Estivo: Biergarten, Veranda) è salvata nel campo `stagione` di `config.chiusure`, quindi vale per tutto lo staff. Le sale sono definite in `STAGIONI` nella pagina.
+
+## File allegati
+
+`prenotazioni.allegati` contiene i file del menù dei banchetti (PDF, foto, Word; massimo 8 MB, le foto vengono ridotte prima dell'invio). Si caricano e leggono solo con sessione valida: `pren_allegato_carica`, `pren_allegato_scarica`, `pren_allegato_elimina`. Nella prenotazione resta solo il riferimento (`allegati: [{id, nome, tipo, dim}]`). Migrazione: `prenotazioni_allegati`.

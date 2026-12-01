@@ -500,6 +500,19 @@ body.vsheet .wrap{max-width:none}
 .fg .cl{grid-column:2 / -1;padding:8px;color:var(--danger);font-weight:600;border-top:1px solid var(--line)}
 .fghint{font-size:12.5px;color:var(--muted);margin:0 2px 8px}
 @media print{ }
+.files{display:flex;flex-direction:column;gap:6px}
+.file{display:flex;align-items:center;gap:8px;background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.file .fn{flex:1;min-width:0;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;color:var(--ink)}
+.file .fs{font-size:12px;color:var(--muted)}
+.file .fx{color:var(--danger);font-weight:700;padding:4px 8px}
+.filebtn{display:inline-block;align-self:flex-start;cursor:pointer}
+.viewer{position:fixed;inset:0;z-index:60;background:rgba(5,10,8,.92);display:flex;flex-direction:column}
+.viewer .vbar{display:flex;gap:8px;align-items:center;padding:10px 12px calc(10px) 14px;padding-top:calc(10px + env(safe-area-inset-top));color:#fff}
+.viewer .vbar b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.viewer .vbar a,.viewer .vbar button{background:#fff;color:#111;border-radius:999px;padding:8px 14px;font-weight:700;text-decoration:none;font-size:14px}
+.viewer .vbody{flex:1;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:8px}
+.viewer img{max-width:100%;height:auto;border-radius:8px}
+.viewer iframe{width:100%;height:100%;border:0;background:#fff;border-radius:8px}
 /* tema: rifiniture */
 h1{font-size:30px;letter-spacing:.01em}
 h1::after{content:"";display:block;width:34px;height:3px;border-radius:2px;margin-top:3px;background:linear-gradient(90deg,var(--green),var(--yellow),var(--cmd))}
@@ -617,6 +630,10 @@ h1::after{content:"";display:block;width:34px;height:3px;border-radius:2px;margi
         <label>Acconto (€)<input id="fAcconto" type="number" inputmode="decimal" min="0" step="1"></label>
       </div>
       <div class="cap" id="banqTot"></div>
+      <div class="fieldlbl" style="margin:4px 0 0">File del menù</div>
+      <div id="fFiles" class="files"></div>
+      <label class="chip add filebtn" id="fFileLbl">📎 Allega file (PDF o foto)<input type="file" id="fFile" accept="application/pdf,image/*,.doc,.docx" hidden></label>
+      <div class="cap" id="fFileMsg"></div>
     </div>
     <label class="full">Note<textarea id="fNote" placeholder="Seggiolone, allergie, compleanno…"></textarea></label>
     <div class="warn" id="warn"></div>
@@ -1161,7 +1178,7 @@ function renderList(){
       return `<button class="li ${stCls(r)}" data-t="${t.n}">
         <div class="badge">${t.n}<small>${t.seats}p</small></div>
         <div class="main">
-          ${r?`<div class="name">${r.walkin?"🚶":blIcon(r)+(r.banchetto?"🎉":ICO[r.tipo||"mangiano"])} ${esc(r.cliente)}${r.ric?' <span class="ric-ico">🔁</span>':""}</div><div class="sub">${sub||"&nbsp;"}</div>${r.banchetto&&r.menu&&t.n===r.tables[0]?`<div class="menu-pre">${esc(r.menu)}${r.prezzo?`\n€ ${r.prezzo} a persona${r.acconto?` · acconto € ${r.acconto}`:""}`:""}</div>`:""}`
+          ${r?`<div class="name">${r.walkin?"🚶":blIcon(r)+(r.banchetto?"🎉":ICO[r.tipo||"mangiano"])} ${esc(r.cliente)}${r.ric?' <span class="ric-ico">🔁</span>':""}</div><div class="sub">${sub||"&nbsp;"}</div>${r.banchetto&&(r.allegati||[]).length&&t.n===r.tables[0]?`<div class="sub">📎 ${r.allegati.map(f=>esc(f.nome)).join(", ")}</div>`:""}${r.banchetto&&r.menu&&t.n===r.tables[0]?`<div class="menu-pre">${esc(r.menu)}${r.prezzo?`\n€ ${r.prezzo} a persona${r.acconto?` · acconto € ${r.acconto}`:""}`:""}</div>`:""}`
              :`<div class="name empty">Libero${t.label?" · "+esc(t.label):""}</div><div class="sub">Tocca per prenotare</div>`}
         </div>
         <div class="right">${r?`<b>${r.pax} pax</b>${r.arrivo||""}${r.fasce.length>1?`<div class="link">${fasceLabel(r.fasce)}</div>`:""}`:""}</div>
@@ -1588,6 +1605,62 @@ $("#sheetGrid").addEventListener("click",e=>{
   state.fascia=+c.dataset.f; openSheet(c.dataset.t);
 });
 
+/* ---------- FILE DEL MENÙ (banchetti) ---------- */
+const fmtSize=b=>b>1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round(b/1024))+" KB";
+function renderFiles(){
+  const l=(state.editing&&state.editing.allegati)||[];
+  $("#fFiles").innerHTML=l.map(f=>`<div class="file"><span>${f.tipo==="application/pdf"?"📄":f.tipo.startsWith("image/")?"🖼️":"📝"}</span><button type="button" class="fn" data-open="${f.id}">${esc(f.nome)}</button><span class="fs">${fmtSize(f.dim||0)}</span><button type="button" class="fx" data-rmf="${f.id}" aria-label="Togli">✕</button></div>`).join("");
+}
+function readB64(blob){ return new Promise((ok,ko)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]); r.onerror=ko; r.readAsDataURL(blob); }); }
+async function shrinkImage(file){
+  // foto del telefono: ridotte a 2000 px per lato, JPEG, così si caricano in fretta
+  if(!file.type.startsWith("image/") || file.size<900*1024) return file;
+  try{
+    const bmp=await createImageBitmap(file); const k=Math.min(1,2000/Math.max(bmp.width,bmp.height));
+    const c=document.createElement("canvas"); c.width=Math.round(bmp.width*k); c.height=Math.round(bmp.height*k);
+    c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+    const b=await new Promise(r=>c.toBlob(r,"image/jpeg",.85));
+    return b ? new File([b], file.name.replace(/\.\w+$/,"")+".jpg", {type:"image/jpeg"}) : file;
+  }catch(e){ return file; }
+}
+$("#fFile").addEventListener("change",async e=>{
+  const f0=e.target.files[0]; e.target.value=""; if(!f0) return;
+  if(!ONLINE){ $("#fFileMsg").textContent="Serve internet per allegare un file."; return; }
+  $("#fFileMsg").textContent="Carico "+f0.name+"…";
+  try{
+    const f=await shrinkImage(f0);
+    if(f.size>8*1024*1024){ $("#fFileMsg").textContent="File troppo grande (massimo 8 MB)."; return; }
+    let tipo=f.type||""; if(!tipo && /\.docx$/i.test(f.name)) tipo="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const r=await rpc("pren_allegato_carica",{p_token:SESS.token,p_nome:f.name,p_tipo:tipo,p_base64:await readB64(f)});
+    state.editing.allegati=[...(state.editing.allegati||[]), r];
+    renderFiles(); $("#fFileMsg").textContent="Allegato. Ricordati di salvare la prenotazione.";
+  }catch(err){ $("#fFileMsg").textContent = err.message==="TIPO_NON_AMMESSO" ? "Formato non ammesso: usa PDF, foto o Word." : err.message==="FILE_TROPPO_GRANDE" ? "File troppo grande (massimo 8 MB)." : errMsg(err); }
+});
+$("#fFiles").addEventListener("click",e=>{
+  const o=e.target.closest("[data-open]"); if(o){ openFile(o.dataset.open); return; }
+  const x=e.target.closest("[data-rmf]"); if(!x) return;
+  if(x.dataset.armed!=="1"){ x.dataset.armed="1"; x.textContent="Togli?"; return; }
+  state.editing.allegati=(state.editing.allegati||[]).filter(f=>f.id!==x.dataset.rmf); renderFiles();
+  $("#fFileMsg").textContent="Tolto. Salva la prenotazione per confermare.";
+});
+async function openFile(id){
+  const v=document.createElement("div"); v.className="viewer"; v.innerHTML=`<div class="vbar"><b>Apro il file…</b><button type="button">Chiudi</button></div><div class="vbody"></div>`;
+  document.body.appendChild(v);
+  let url=null; const close=()=>{ v.remove(); if(url) URL.revokeObjectURL(url); };
+  v.querySelector("button").onclick=close;
+  try{
+    const d=await rpc("pren_allegato_scarica",{p_token:SESS.token,p_id:id});
+    const bin=atob(d.base64), arr=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+    url=URL.createObjectURL(new Blob([arr],{type:d.tipo}));
+    v.querySelector(".vbar b").textContent=d.nome;
+    v.querySelector(".vbar").insertAdjacentHTML("beforeend",`<a href="${url}" download="${esc(d.nome)}" target="_blank" rel="noopener">Apri / scarica</a>`);
+    const body=v.querySelector(".vbody");
+    if(d.tipo.startsWith("image/")) body.innerHTML=`<img src="${url}" alt="${esc(d.nome)}">`;
+    else if(d.tipo==="application/pdf") body.innerHTML=`<iframe src="${url}" title="${esc(d.nome)}"></iframe>`;
+    else body.innerHTML=`<div style="color:#fff;padding:20px;text-align:center">Anteprima non disponibile: tocca "Apri / scarica".</div>`;
+  }catch(err){ v.querySelector(".vbar b").textContent = err.message==="OFFLINE" ? "Serve internet per aprire il file" : errMsg(err); }
+}
+
 /* ---------- EDITOR ---------- */
 let delArmed=false, pickerOpen=false;
 function fmtDate(d){ const [y,m,dd]=d.split("-"); return new Date(+y,m-1,+dd).toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"}); }
@@ -1683,6 +1756,7 @@ function openSheet(tableN, opts={}){
   $("#fArr").checked = !!r?.arrived;
   $("#fCmd").checked = !!r?.comanda;
   setTipo(r?.tipo||"mangiano");
+  $("#fFileMsg").textContent=""; renderFiles();
   $("#fMenu").value=r?.menu||""; $("#fPrezzo").value=r?.prezzo||""; $("#fAcconto").value=r?.acconto||"";
   setBanq(!!r?.banchetto || !!opts.banq);
   $("#del").classList.toggle("hidden",!r);
@@ -1725,7 +1799,7 @@ function save(){
     id: e.id || (Date.now().toString(36)+Math.random().toString(36).slice(2,6)),
     date: state.date,
     tables: [...e.tables], fasce: [...e.fasce].sort(),
-    cliente, tipo: tipoSel, banchetto: banqSel, menu: banqSel?$("#fMenu").value.trim():"", prezzo: banqSel?(+$("#fPrezzo").value||null):null, acconto: banqSel?(+$("#fAcconto").value||null):null, pax: Math.max(1,+$("#fPax").value||1),
+    cliente, tipo: tipoSel, banchetto: banqSel, menu: banqSel?$("#fMenu").value.trim():"", allegati: banqSel?(e.allegati||[]):[], prezzo: banqSel?(+$("#fPrezzo").value||null):null, acconto: banqSel?(+$("#fAcconto").value||null):null, pax: Math.max(1,+$("#fPax").value||1),
     arrivo: $("#fArrivo").value, tel: $("#fTel").value.trim(),
     note: $("#fNote").value.trim(), arrived: $("#fArr").checked || $("#fCmd").checked, comanda: $("#fCmd").checked,
     arrivedAt: ($("#fArr").checked||$("#fCmd").checked) ? (e.arrivedAt || new Date().toISOString()) : undefined,
