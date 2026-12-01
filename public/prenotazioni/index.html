@@ -75,7 +75,7 @@ h1{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:26px;marg
 .wl b{display:block;font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wl b::first-letter{text-transform:uppercase}
 .wl small{font-size:12.5px;color:var(--muted)}
-.days{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-bottom:12px}
+.days{display:grid;grid-template-columns:repeat(var(--n,8),1fr);gap:4px;margin-bottom:12px}
 .day{background:transparent;border-radius:12px;padding:6px 0 5px;text-align:center;line-height:1;position:relative;border:1px solid transparent}
 .day .dn{font-size:12px;font-weight:600;color:var(--muted)}
 .day .dd{font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:700;margin:3px 0 2px}
@@ -549,6 +549,7 @@ h1::after{content:"";display:block;width:34px;height:3px;border-radius:2px;margi
       <button id="mTheme">☀️ Tema chiaro</button>
       <label class="mdate">📅 Vai a una data<input type="date" id="date"></label>
       <button id="mStaff" class="hidden">👥 Staff e PIN dei colleghi</button>
+      <button id="mLunch">☀️ Apri il pranzo in questo giorno</button>
       <button id="mRic">🔁 Clienti abituali</button>
       <button id="mBl">⛔ Black list</button>
       <button id="mPrint">🖨️ Stampa il servizio (copia di emergenza)</button>
@@ -1049,7 +1050,9 @@ const saveUI=()=>{ try{ localStorage.setItem("prenotazioni_ui",JSON.stringify({r
 
 function slotRes(date,serv,all){ return (all||store.all()).filter(r=>r.date===date && r.fasce.some(f=>SERV_OF(f)===serv)); }
 function dayRes(){ return slotRes(state.date,state.serv); }
-const isSunday = d => pd(d).getDay()===0;
+const realSunday = d => pd(d).getDay()===0;
+// giorni con due servizi: tutte le domeniche + i giorni in cui si apre il pranzo su richiesta
+const isSunday = d => realSunday(d) || !!(CHIUSURE && CHIUSURE.pranzi && CHIUSURE.pranzi[d]);
 function syncServ(){
   if(!isSunday(state.date)) state.serv="sera";
   FASCE = FASCE_ALL.filter(f=>f.serv===state.serv);
@@ -1057,7 +1060,7 @@ function syncServ(){
 }
 /* ---------- CHIUSURE ---------- */
 const CL_KEY="chiusure_v1";
-function clData(){ const c=JSON.parse(JSON.stringify(CHIUSURE||{})); return {dates:c.dates||{}, weekly:c.weekly||{}, open:c.open||{}, ...(c.stagione?{stagione:c.stagione}:{})}; }
+function clData(){ const c=JSON.parse(JSON.stringify(CHIUSURE||{})); return {dates:c.dates||{}, weekly:c.weekly||{}, open:c.open||{}, ...(c.stagione?{stagione:c.stagione}:{}), pranzi:c.pranzi||{}}; }
 function clSave(c){ queue({op:"chiusure", data:c}); }
 function closedInfo(date,serv){
   const c=clData(), k=date+"|"+serv;
@@ -1230,6 +1233,7 @@ function renderWeekStrip(){
   const fmt=(d,o)=>d.toLocaleDateString("it-IT",o);
   $("#dayLbl").textContent = fmt(pd(state.date),{weekday:"long",day:"numeric",month:"long"}) + (isSunday(state.date)?(state.serv==="pranzo"?" · pranzo":" · sera"):"");
   $("#weekLbl").textContent = `Settimana ${a.getDate()}${a.getMonth()!==b.getMonth()?" "+fmt(a,{month:"short"}):""} – ${b.getDate()} ${fmt(b,{month:"short",year:"numeric"})}`;
+  $("#days").style.setProperty("--n", slots(days).length);
   $("#days").innerHTML = slots(days).map(({d,s})=>{
     const inf=dayInfo(slotRes(d,s,all)); const dt=pd(d); const cl=closedInfo(d,s);
     const sun=isSunday(d);
@@ -1661,6 +1665,27 @@ async function openFile(id){
   }catch(err){ v.querySelector(".vbar b").textContent = err.message==="OFFLINE" ? "Serve internet per aprire il file" : errMsg(err); }
 }
 
+/* ---------- PRANZO SU RICHIESTA ---------- */
+function renderLunchBtn(){
+  const b=$("#mLunch"); if(!b) return;
+  if(realSunday(state.date)){ b.classList.add("hidden"); return; }
+  b.classList.remove("hidden");
+  const on=!!(CHIUSURE.pranzi||{})[state.date];
+  b.textContent = on ? `☀️ Togli il pranzo da ${pd(state.date).toLocaleDateString("it-IT",{weekday:"long",day:"numeric"})}` : `☀️ Apri il pranzo ${pd(state.date).toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"})}`;
+}
+$("#mLunch").onclick=()=>{
+  $("#menu").classList.add("hidden");
+  const d=state.date, c=clData(), on=!!c.pranzi[d];
+  const nome=pd(d).toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"});
+  if(on){
+    const n=slotRes(d,"pranzo").filter(r=>!r.noshow).length;
+    if(n){ toast(`Ci sono ${n} prenotazioni a pranzo: spostale o eliminale prima`); state.serv="pranzo"; render(); return; }
+    delete c.pranzi[d]; clSave(c); state.serv="sera"; render(); toast(`Pranzo tolto da ${nome}`);
+  } else {
+    c.pranzi[d]=true; clSave(c); state.serv="pranzo"; state.fascia=FASCE_ALL.find(f=>f.serv==="pranzo").id; render(); toast(`Pranzo aperto ${nome}`);
+  }
+};
+
 /* ---------- EDITOR ---------- */
 let delArmed=false, pickerOpen=false;
 function fmtDate(d){ const [y,m,dd]=d.split("-"); return new Date(+y,m-1,+dd).toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"}); }
@@ -1942,7 +1967,7 @@ function confirmMove(){
 
 /* ---------- EVENTI ---------- */
 $("#move").onclick=startMove;
-$("#menuBtn").onclick=e=>{ e.stopPropagation(); $("#menu").classList.toggle("hidden"); };
+$("#menuBtn").onclick=e=>{ e.stopPropagation(); renderLunchBtn(); $("#menu").classList.toggle("hidden"); };
 document.addEventListener("click",e=>{ if(!e.target.closest("#menu") && !e.target.closest("#menuBtn")) $("#menu").classList.add("hidden"); });
 $("#mClose").onclick=()=>{ $("#menu").classList.add("hidden");
   const cl=closedInfo(state.date,state.serv);

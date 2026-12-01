@@ -63,3 +63,7 @@ La stagione attiva (Invernale: Sala 1, Sala 2, Veranda; Estivo: Biergarten, Vera
 ## File allegati
 
 `prenotazioni.allegati` contiene i file del menù dei banchetti (PDF, foto, Word; massimo 8 MB, le foto vengono ridotte prima dell'invio). Si caricano e leggono solo con sessione valida: `pren_allegato_carica`, `pren_allegato_scarica`, `pren_allegato_elimina`. Nella prenotazione resta solo il riferimento (`allegati: [{id, nome, tipo, dim}]`). Migrazione: `prenotazioni_allegati`.
+
+## Pranzo su richiesta
+
+Oltre alla domenica, il servizio pranzo si può aprire in qualsiasi giorno (menu ⋯ → Apri il pranzo). I giorni sono salvati in `config.chiusure.pranzi` (`{"AAAA-MM-GG": true}`), condivisi con tutto lo staff.
