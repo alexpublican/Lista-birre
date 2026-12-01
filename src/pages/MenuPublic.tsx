@@ -26,6 +26,7 @@ import VenueInfo from "@/components/VenueInfo";
 import PhotoViewer from "@/components/PhotoViewer";
 import Galleria from "@/components/Galleria";
 import VisitCounter from "@/components/VisitCounter";
+import CreditLynerX from "@/components/CreditLynerX";
 import { fotoLocaleUrl, useLocale } from "@/lib/locale";
 import {
   SETTORI_BERE,
@@ -104,7 +105,7 @@ function MenuFooter({ m }: { m?: MenuData }) {
         )}
         <VenueInfo />
         <div className="mt-8 flex items-center justify-between gap-4">
-          <p className="text-xs tracking-[0.15em] text-[#786C60] uppercase">{t("since")}</p>
+          <CreditLynerX />
           <Link
             to="/admin"
             aria-label={t("staff")}
