@@ -10,12 +10,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { ApiError, apiDelete, apiPatch, apiPost } from "@/lib/api";
 import { resizeImage } from "@/lib/images";
-import { ImagePlus, Loader2, Plus, Sparkles, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { History, ImagePlus, Loader2, Plus, RotateCcw, Sparkles, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { BEERS_KEY, DESC_FIELD, LOCATIONS, PACKAGINGS, PAIR_FIELD, STATS_KEY, TAP_COUNT, isGravity, photoUrl, useBeers } from "@/lib/beers";
 import type { Beer, BeerInput, DescribeIn, DescribeOut, Location, Packaging, PairingIn, PairingOut } from "@/lib/beers";
 import { LANGS, useI18n } from "@/lib/i18n";
 import type { Lang } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import { cn, matchesTyped } from "@/lib/utils";
 
 interface FormState {
   nome: string;
@@ -92,7 +92,7 @@ export default function BeerDialog({
   presetLocation?: Location;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(() => toForm(beer, presetTap, presetLocation));
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -117,6 +117,29 @@ export default function BeerDialog({
     }
     return { blocked: false, note: t("tap_free") };
   };
+  // Birra nuova: se il nome (o birrificio + nome) è già nello storico, la proponiamo da rimettere.
+  const fromHistory = useMemo(() => {
+    if (beer) return [];
+    const typed = [form.nome, form.birrificio].filter((x) => x.trim()).join(" ");
+    if (!form.nome.trim()) return [];
+    return (allBeers ?? [])
+      .filter((b) => b.archiviata && (matchesTyped(form.nome, b.nome, b.birrificio) || matchesTyped(typed, b.nome, b.birrificio)))
+      .sort((a, b) => Number(b.posizione === form.posizione) - Number(a.posizione === form.posizione) || (b.archiviata_il ?? "").localeCompare(a.archiviata_il ?? ""))
+      .slice(0, 4);
+  }, [beer, allBeers, form.nome, form.birrificio, form.posizione]);
+  const restore = useMutation({
+    mutationFn: (id: string) => apiPost<Beer>(`/beers/${id}/restore`),
+    onSuccess: (b) => {
+      qc.invalidateQueries({ queryKey: BEERS_KEY });
+      qc.invalidateQueries({ queryKey: STATS_KEY });
+      if (b.posizione !== "spina") toast.success(`${t("restored")} · ${t(b.posizione)}`);
+      else if (b.spina_n == null) toast.warning(t("no_free_tap"));
+      else toast.success(`${t("restored")} · ${t("tap_n")} ${b.spina_n}`);
+      onOpenChange(false);
+    },
+    onError: () => toast.error(t("error")),
+  });
+  const dateFmt = new Intl.DateTimeFormat(lang, { day: "2-digit", month: "short", year: "numeric" });
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => ({ ...f, [k]: v }));
   const [descLang, setDescLang] = useState<Lang>("it");
   const descKey = DESC_FIELD[descLang];
@@ -299,6 +322,36 @@ export default function BeerDialog({
           <div className="grid gap-1.5">
             <Label htmlFor="nome">{t("name")} *</Label>
             <Input id="nome" value={form.nome} onChange={(e) => set("nome", e.target.value)} data-testid="beer-form-nome" />
+            {fromHistory.length > 0 && (
+              <div className="mt-1 rounded-lg border border-[#F59E0B]/50 bg-[#2A1E10] p-3" data-testid="beer-form-history">
+                <p className="flex items-center gap-1.5 text-sm font-medium text-[#FCD34D]">
+                  <History className="size-4 shrink-0" /> {t("in_history_title")}
+                </p>
+                <p className="mt-0.5 text-xs text-[#B8AAA0]">{t("in_history_hint")}</p>
+                <ul className="mt-2 grid gap-2">
+                  {fromHistory.map((b) => (
+                    <li key={b.id} className="flex items-center gap-2.5 rounded-md bg-[#181412] p-2" data-testid={`beer-form-history-${b.id}`}>
+                      {photoUrl(b) && <img src={photoUrl(b)!} alt="" className="size-10 shrink-0 rounded object-cover" />}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[#FAF5EF]">
+                          {b.nome}
+                          {b.annata ? <span className="ml-1.5 font-mono text-xs text-[#F0ABFC]">{b.annata}</span> : null}
+                        </p>
+                        <p className="truncate text-xs text-[#AB9C8E]">
+                          {[t(b.posizione), b.birrificio, b.archiviata_il && `${t("last_on_tap")}: ${dateFmt.format(new Date(b.archiviata_il))}`]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      <Button type="button" size="sm" onClick={() => restore.mutate(b.id)} disabled={restore.isPending} data-testid={`beer-form-history-restore-${b.id}`}>
+                        {restore.isPending && restore.variables === b.id ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />}
+                        {t("restore")}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">

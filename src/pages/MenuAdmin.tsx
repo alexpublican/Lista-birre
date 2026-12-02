@@ -37,6 +37,7 @@ import {
 } from "@/lib/menu";
 import { useAdminT } from "@/lib/i18nAdmin";
 import type { TKey } from "@/lib/i18n";
+import { matchesTyped } from "@/lib/utils";
 import "@/menu.css";
 
 // Nome breve del reparto nella lingua della gestione.
@@ -617,6 +618,22 @@ function ItemDialog({ m, dlg, close, commit }: { m: MenuData; dlg: { k: SettoreK
   const fileInput = useRef<HTMLInputElement>(null);
   const set = <K extends keyof typeof f>(key: K, val: (typeof f)[K]) => setF((o) => ({ ...o, [key]: val }));
 
+  // Voce nuova: se il nome è già nello storico (di qualunque reparto) la proponiamo da rimettere.
+  const fromHistory = !isNew
+    ? []
+    : SETTORI.flatMap((sk) => (m.archivio?.[sk] ?? []).map((x) => ({ sk, v: x })))
+        .filter(({ v: x }) => matchesTyped(f.nome, x.nome, x.cantina))
+        .sort((p, q) => Number(q.sk === k) - Number(p.sk === k) || (q.v.archiviata_il ?? "").localeCompare(p.v.archiviata_il ?? ""))
+        .slice(0, 4);
+  const rimetti = (sk: SettoreKey, x: VoceArchiviata) => {
+    const s = m.settori[sk].find((y) => y.id === x.sez && y.voci);
+    const dove = s ? (s.lavagna ? a("board") : s.titolo) : x.sez_titolo || a("other");
+    commit((n) => {
+      ripristina(n, sk, x.id);
+    }, a("restored", { name: x.nome, where: sk === k ? dove : `${secName(tt, sk)} · ${dove}` }));
+    close();
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const nome = f.nome.trim();
@@ -712,6 +729,33 @@ function ItemDialog({ m, dlg, close, commit }: { m: MenuData; dlg: { k: SettoreK
           <div className="fld">
             <label>{a("name_req")}</label>
             <input required value={f.nome} onChange={(e) => set("nome", e.target.value)} autoFocus={isNew} />
+            {fromHistory.length > 0 && (
+              <div className="histsug">
+                <p className="ht">
+                  <History className="i" /> {a("in_history_title")}
+                </p>
+                <p className="hh">{a("in_history_hint")}</p>
+                {fromHistory.map(({ sk, v: x }) => {
+                  const sez = m.settori[sk].find((y) => y.id === x.sez)?.titolo || x.sez_titolo;
+                  return (
+                    <div key={sk + x.id} className="hrow">
+                      {fotoUrl(x) && <img src={fotoUrl(x)!} alt="" loading="lazy" />}
+                      <div className="an">
+                        <b>{x.nome}</b>
+                        <small>
+                          {[sk !== k && secName(tt, sk), sez, x.cantina, x.archiviata_il && a("removed_on", { d: dataBreve(x.archiviata_il) })]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                      </div>
+                      <button type="button" className="btn sm" onClick={() => rimetti(sk, x)}>
+                        <RotateCcw className="i" /> {a("restore")}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <div className="fld">
             <label>{a("section")}</label>

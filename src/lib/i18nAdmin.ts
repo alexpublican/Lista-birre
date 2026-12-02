@@ -44,6 +44,8 @@ const A = {
   removed_on: { it: "tolta il {d}", en: "removed {d}", de: "entfernt am {d}", fr: "retiré le {d}", es: "quitado el {d}" },
   restore_title: { it: "Rimetti nel menu", en: "Put back on the menu", de: "Zurück in die Karte", fr: "Remettre au menu", es: "Volver a poner en el menú" },
   restored: { it: "{name} è tornata nel menu, in «{where}»", en: "{name} is back on the menu, in “{where}”", de: "{name} ist zurück in der Karte, unter „{where}“", fr: "{name} est de retour au menu, dans « {where} »", es: "{name} ha vuelto al menú, en «{where}»" },
+  in_history_title: { it: "Già nello storico: rimettila invece di crearla di nuovo", en: "Already in the history: put it back instead of creating it again", de: "Schon im Verlauf: zurückholen statt neu anlegen", fr: "Déjà dans l'historique : remettez-la au lieu de la recréer", es: "Ya está en el historial: vuelve a ponerla en lugar de crearla de nuevo" },
+  in_history_hint: { it: "Torna con foto, descrizione, prezzo e allergeni, nella sua sezione.", en: "It comes back with photo, description, price and allergens, in its section.", de: "Kommt mit Foto, Beschreibung, Preis und Allergenen in ihren Abschnitt zurück.", fr: "Elle revient avec photo, description, prix et allergènes, dans sa section.", es: "Vuelve con foto, descripción, precio y alérgenos, en su sección." },
   restore: { it: "Rimetti", en: "Put back", de: "Zurückholen", fr: "Remettre", es: "Volver a poner" },
   delete_forever: { it: "Elimina per sempre", en: "Delete forever", de: "Endgültig löschen", fr: "Supprimer définitivement", es: "Eliminar para siempre" },
   // traduzioni

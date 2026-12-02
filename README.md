@@ -72,3 +72,11 @@ cp .dev.vars.example .dev.vars   # inserisci le chiavi
 npm run dev:api                  # server su :8787
 npm run dev                      # sito su http://localhost:3000
 ```
+
+## Suggerimento dallo storico quando aggiungi (dal 2 dic 2026)
+
+- **Aggiungi birra**: mentre scrivi il nome (bastano 3 lettere; conta anche il birrificio), se nello storico c'è una birra simile compare un riquadro color ottone «Già passata da noi» con al massimo 4 proposte (prima quelle del reparto aperto). **Rimetti nel menu** la riporta com'era (foto, testi, prezzi, voti) e chiude la finestra; per la Spina prende la prima spina libera.
+- **Cucina e bar → nuova voce**: stessa cosa, cercando nello storico di tutti i reparti; **Rimetti** la riporta nella sua sezione.
+- Il confronto ignora maiuscole, accenti, punteggiatura e parole di 1–2 lettere ("la", "di").
+- Codice: `matchesTyped` in `src/lib/utils.ts`; riquadro in `src/components/BeerDialog.tsx` e in `ItemDialog` di `src/pages/MenuAdmin.tsx` (stili `.histsug` in `src/menu.css`).
+
