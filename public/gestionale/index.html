@@ -751,13 +751,22 @@ const ADMIN = {
 };
 async function viewPannello(sub){
   if(S.op.ruolo!=="responsabile"){ app.innerHTML=header("Pannello operativo")+`<div class="hint">Accesso riservato al responsabile. Cambia operatore e entra con il tuo PIN.</div>`; return; }
-  sub = sub||"preparazioni"; const cfg=ADMIN[sub];
-  app.innerHTML = header("Pannello operativo")+`<div class="tabs">${Object.entries(ADMIN).map(([k,v])=>`<button class="${k===sub?"on":""}" onclick="location.hash='#pannello/${k}'">${v.t}</button>`).join("")}
-  <button onclick="esci()">Esci</button></div>
-  <button class="btn" id="nw">+ Aggiungi</button><div class="list" id="ls" style="margin-top:12px"></div>`;
+  const IC={preparazioni:"🍲",apparecchi:"🌡️",operatori:"👥",pulizie_attivita:"🧽",fornitori:"🚚",scadenze:"🗓️"};
+  if(!sub || !ADMIN[sub]){
+    app.innerHTML = header("Pannello operativo")+`<div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
+    Object.keys(ADMIN).forEach(async k=>{ const {count}=await sb.from(k).select("id",{count:"exact",head:true}); const e=$("#n_"+k); if(e && count!=null) e.textContent=`${count} voci`; });
+    return;
+  }
+  const cfg=ADMIN[sub];
+  app.innerHTML = header(`${IC[sub]||""} ${cfg.t}`,"#pannello")+`<button class="btn" id="nw">+ Aggiungi</button><div id="ls" style="margin-top:12px"></div>`;
   let qy=sb.from(sub).select("*"); cfg.order.forEach(o=>qy=qy.order(o));
   const rows=await q(qy);
-  $("#ls").innerHTML = rows.map(r=>`<div class="row" data-id="${r.id}" style="cursor:pointer"><div class="grow"><div class="ti">${esc(cfg.line(r))}</div><div class="su">${esc(cfg.sub(r))}</div></div><span class="muted">›</span></div>`).join("")||`<div class="muted">Vuoto.</div>`;
+  const riga=r=>`<div class="row" data-id="${r.id}" style="cursor:pointer"><div class="grow"><div class="ti">${esc(cfg.line(r))}</div><div class="su">${esc(cfg.sub(r))}</div></div><span class="muted">›</span></div>`;
+  const gk={preparazioni:"reparto",pulizie_attivita:"area",apparecchi:"zona",scadenze:"categoria"}[sub];
+  const gruppi = gk? [...new Set(rows.map(r=>r[gk]||"—"))] : null;
+  $("#ls").innerHTML = !rows.length? `<div class="muted">Vuoto.</div>` : gruppi
+    ? gruppi.map(g=>`<h2 style="text-transform:capitalize">${esc(g)}</h2><div class="list">${rows.filter(r=>(r[gk]||"—")===g).map(riga).join("")}</div>`).join("")
+    : `<div class="list">${rows.map(riga).join("")}</div>`;
   $("#nw").onclick=()=>editRow(sub,null);
   app.querySelectorAll("#ls .row").forEach(el=>el.onclick=()=>editRow(sub, rows.find(r=>r.id===el.dataset.id)));
 }
