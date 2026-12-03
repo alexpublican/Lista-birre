@@ -195,3 +195,66 @@
 .mx .back.fwd:hover svg {
     transform: translateX(2px);
 }
+
+/* Tasto "Created by LynerX": riflesso di luce + bagliore ambra che invita al tocco */
+.credit-cta {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    overflow: hidden;
+    cursor: pointer;
+    border-radius: 9999px;
+    border: 1px solid rgba(217, 119, 6, 0.45);
+    background: linear-gradient(135deg, rgba(217, 119, 6, 0.14), rgba(30, 25, 21, 0.9));
+    padding: 0.45rem 0.95rem 0.45rem 0.75rem;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.credit-cta::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 30%, rgba(255, 220, 160, 0.35) 50%, transparent 70%);
+    transform: translateX(-120%);
+    pointer-events: none;
+}
+.credit-cta:hover,
+.credit-cta[data-popup-open] {
+    transform: translateY(-2px);
+    border-color: rgba(245, 158, 11, 0.9);
+    box-shadow: 0 6px 22px -4px rgba(217, 119, 6, 0.55);
+}
+.credit-cta:active { transform: translateY(0) scale(0.97); }
+.credit-cta-dot {
+    position: relative;
+    width: 0.5rem;
+    height: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    background: #F59E0B;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .credit-cta { animation: credit-glow 2.8s ease-in-out infinite; }
+    .credit-cta:hover, .credit-cta[data-popup-open] { animation: none; }
+    .credit-cta::after { animation: credit-shine 4s ease-in-out infinite; }
+    .credit-cta-dot::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 9999px;
+        background: #F59E0B;
+        animation: credit-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+}
+@keyframes credit-glow {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0); }
+    50% { box-shadow: 0 0 18px 1px rgba(217, 119, 6, 0.35); }
+}
+@keyframes credit-shine {
+    0%, 55% { transform: translateX(-120%); }
+    80%, 100% { transform: translateX(120%); }
+}
+@keyframes credit-ping {
+    0% { transform: scale(1); opacity: 0.8; }
+    75%, 100% { transform: scale(2.6); opacity: 0; }
+}

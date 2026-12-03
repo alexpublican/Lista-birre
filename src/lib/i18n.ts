@@ -14,7 +14,8 @@ const LOCALES: Record<Lang, string> = { it: "it-IT", en: "en-GB", de: "de-DE", f
 const DICT = {
   tagline: { it: "Le birre di oggi, alla spina, in frigo e in cantina", en: "Today's beers — on tap, in the fridge and in the cellar", de: "Die Biere von heute — vom Fass, im Kühlschrank und im Keller", fr: "Les bières du jour — pression, frigo et cave", es: "Las cervezas de hoy: de barril, en la nevera y en la bodega" },
   since: { it: "Birreria storica", en: "Historic beer hall", de: "Historische Bierstube", fr: "Brasserie historique", es: "Cervecería histórica" },
-  credit_info: { it: "Per info e progetti chiedi al bancone", en: "For info and projects, ask at the bar", de: "Für Infos und Projekte frag an der Theke", fr: "Pour infos et projets, demandez au comptoir", es: "Para información y proyectos, pregunta en la barra" },
+  credit_info: { it: "Per informazioni e collaborazioni contatta:", en: "For information and collaborations, contact:", de: "Für Informationen und Kooperationen kontaktiere:", fr: "Pour informations et collaborations, contactez:", es: "Para información y colaboraciones, contacta:" },
+  credit_cta: { it: "Info e collaborazioni →", en: "Info & collaborations →", de: "Infos & Kooperationen →", fr: "Infos & collaborations →", es: "Info y colaboraciones →" },
   spina: { it: "Alla Spina", en: "On Tap", de: "Vom Fass", fr: "À la Pression", es: "De barril" },
   frigo: { it: "In Frigo", en: "In the Fridge", de: "Im Kühlschrank", fr: "Au Frigo", es: "En la nevera" },
   cantina: { it: "In Cantina", en: "In the Cellar", de: "Im Keller", fr: "En Cave", es: "En la bodega" },
