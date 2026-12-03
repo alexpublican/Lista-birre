@@ -330,7 +330,7 @@ async function viewHome(){
   $("#ban").innerHTML = pannelloAvvisi(avv);
   let tiles=[
     {h:"#produzione",ic:"🍲",t:"Produzione cucina",s:`${cuc} etichette oggi`},
-    {h:"#panini",ic:"🥪",t:"Panini",s:`${pan} registrati oggi`},
+    {h:"#panini",ic:"🥪",t:"Produzione panini",s:`${pan} registrati oggi`},
     {h:"#ricevimento",ic:"📦",t:"Ricevimento merci",s:"Controllo consegne"},
     {h:"#frigo",ic:"🌡️",t:"Frigo",s: frBad.length?`${frBad.length} in allarme`: frWarn.length?`${frWarn.length} da controllare`: frNone.length?`${frNone.length} senza lettura recente`:"Tutti a posto", cls: frBad.length?"alert":frWarn.length?"att":""},
     {h:"#pulizie",ic:"🧽",t:"Pulizie di oggi",s: pul.todo?`${pul.todo} da fare`:"Tutte fatte", cls: pul.todo?"":""},
@@ -383,7 +383,7 @@ async function viewAvvisi(){
 
 // ====== PRODUZIONE / PANINI ======
 async function viewProduzione(reparto){
-  const titolo = {cucina:"Produzione cucina", panini:"Panini", sala:"Etichette sala"}[reparto];
+  const titolo = {cucina:"Produzione cucina", panini:"Produzione panini", sala:"Etichette sala"}[reparto];
   app.innerHTML = header(titolo)+`<div id="c"></div>`;
   const [preps, oggi] = await Promise.all([
     q(sb.from("preparazioni").select("*").eq("reparto",reparto).eq("attivo",true).order("ordine").order("nome")),
