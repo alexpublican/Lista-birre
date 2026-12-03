@@ -23,10 +23,14 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
     if (req.method !== "POST") throw new HttpError(405, "Method Not Allowed");
 
     // Solo dispositivi collegati al Gestionale
-    const auth = req.headers.get("authorization") || "";
-    if (!auth.startsWith("Bearer ")) throw new HttpError(401, "Accesso richiesto");
-    const who = await fetch(`${GEST_URL}/auth/v1/user`, { headers: { Authorization: auth, apikey: GEST_KEY } });
-    if (!who.ok) throw new HttpError(401, "Accesso non valido");
+    const tok = req.headers.get("x-gc-token") || "";
+    if (!/^[0-9a-f]{48}$/.test(tok)) throw new HttpError(401, "Accesso non valido");
+    const who = await fetch(`${GEST_URL}/rest/v1/rpc/gc_verifica`, {
+      method: "POST",
+      headers: { apikey: GEST_KEY, "Content-Type": "application/json", "x-gc-token": tok },
+      body: "{}",
+    });
+    if (!who.ok || (await who.json().catch(() => false)) !== true) throw new HttpError(401, "Accesso non valido");
 
     if (!env.GEMINI_API_KEY) throw new HttpError(503, "Lettura automatica non configurata (manca GEMINI_API_KEY)");
     const body = (await req.json().catch(() => null)) as { image?: unknown; mime?: unknown } | null;

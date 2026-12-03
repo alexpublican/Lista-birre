@@ -34,12 +34,13 @@ menu ⋯ → Staff. Dettagli del database in `supabase/prenotazioni.md`.
 ricevimento merci, temperature frigo, pulizie, segnalazioni, non conformità, scadenziario, rintracciabilità,
 tabella allergeni, e un pannello operativo per il responsabile. È una pagina unica
 (`public/gestionale/index.html`) che usa un progetto Supabase separato (**Gestionale Cassina**,
-`cbpnoaxlzlhmbgmwvkcg`). Si entra con l'account del dispositivo (email e password di Supabase Auth),
-poi ogni persona sceglie il proprio nome e inserisce il PIN. Il service worker del menù non tocca questa cartella.
+`cbpnoaxlzlhmbgmwvkcg`). Non ci sono account sui dispositivi: ognuno tocca il proprio nome e mette il PIN
+(funzioni `gc_accedi`/`gc_esci` nel database). Il database dà un gettone di sessione (60 giorni) che l'app manda
+nell'intestazione `x-gc-token`; le regole di accesso delle tabelle lo controllano. Dopo 5 PIN sbagliati in 10 minuti
+quel nome resta bloccato per 10 minuti. Il service worker del menù non tocca questa cartella.
 
-Nel ricevimento merci si può fotografare la bolla o la fattura: la foto va nello Storage del progetto Gestionale
-(bucket privato `documenti`) e il server la fa leggere a Gemini (`/api/gestionale/leggi-documento`, `worker/gestionale.ts`,
-usa la stessa `GEMINI_API_KEY` del menù e accetta solo dispositivi collegati al Gestionale).
+Nel ricevimento merci si può fotografare la bolla o la fattura: la foto viene salvata nella tabella `documenti` del Gestionale e il server la fa leggere a Gemini (`/api/gestionale/leggi-documento`, `worker/gestionale.ts`,
+usa la stessa `GEMINI_API_KEY` del menù e accetta solo chi è entrato con nome e PIN).
 
 ## Com'è fatto
 

@@ -115,7 +115,8 @@ table.allerg td:first-child,table.allerg th:first-child{text-align:left}
 // ====== CONFIGURAZIONE ======
 const SUPABASE_URL = "https://cbpnoaxlzlhmbgmwvkcg.supabase.co";
 const SUPABASE_KEY = "sb_publishable_1_y2r-vWA9EAgZ3oLpRMCA_zaOe9pS4";
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let TOK=null;
+let sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{persistSession:false, autoRefreshToken:false}});
 
 const ALLERGENI = ["Glutine","Crostacei","Uova","Pesce","Arachidi","Soia","Latte","Frutta a guscio","Sedano","Senape","Sesamo","Solfiti","Lupini","Molluschi"];
 const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattuto", gelo:"Gelo", congelato:"Congelato", scongelato:"Scongelato"};
@@ -148,8 +149,8 @@ function toast(msg, err){const t=document.createElement("div"); t.className="toa
 async function q(p){const {data,error}=await p; if(error){console.error(error); toast("Errore: "+error.message,true); throw error;} return data;}
 
 // ====== MODALE ======
-function modal(html){closeModal(); const bg=document.createElement("div"); bg.className="modal-bg"; bg.id="mbg";
-  bg.innerHTML=`<div class="modal">${html}</div>`; bg.addEventListener("click",e=>{if(e.target===bg)closeModal();}); document.body.appendChild(bg); return bg.querySelector(".modal");}
+function modal(html, onClose){closeModal(); const bg=document.createElement("div"); bg.className="modal-bg"; bg.id="mbg";
+  bg.innerHTML=`<div class="modal">${html}</div>`; bg.addEventListener("click",e=>{if(e.target===bg){closeModal(); onClose&&onClose();}}); document.body.appendChild(bg); return bg.querySelector(".modal");}
 function closeModal(){$("#mbg")?.remove();}
 
 // ====== STAMPA ======
@@ -169,43 +170,45 @@ function printLabel(p, copie=1){ $("#print-area").innerHTML = Array(Math.max(1,c
   printWith("pl","@page{size:57mm 40mm;margin:0}"); }
 function printDoc(){printWith("pd","@page{size:A4;margin:12mm}");}
 
-// ====== ACCESSO ======
+// ====== ACCESSO (nome + PIN, nessun account sul dispositivo) ======
+function nuovoClient(tok){ return supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{persistSession:false, autoRefreshToken:false}, global:{headers: tok?{"x-gc-token":tok}:{}}}); }
+function setToken(tok, salva=true){ TOK=tok||null; if(salva){ try{ tok? localStorage.setItem("gc_tok",tok) : localStorage.removeItem("gc_tok"); }catch(e){} } sb=nuovoClient(TOK); }
+async function caricaOps(){ S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome")); }
 async function boot(){
-  const {data:{session}} = await sb.auth.getSession();
-  if(!session) return viewLogin();
-  S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome"));
-  const saved = JSON.parse(localStorage.getItem("gc_op")||"null");
-  S.op = saved && S.ops.find(o=>o.id===saved.id) || null;
-  if(!S.op) return viewOperatore();
-  route();
+  let tok=null; try{ tok=localStorage.getItem("gc_tok"); }catch(e){}
+  if(tok){ setToken(tok); const {data}=await sb.rpc("gc_chi_sono"); if(data){ S.op=data; await caricaOps(); return route(); } setToken(null); }
+  viewOperatore();
 }
-function viewLogin(){
-  app.innerHTML=`<header class="top"><h1>Gestionale Cassina</h1></header>
-  <div class="row" style="display:block;max-width:440px;margin:30px auto">
-  <p class="muted">Accesso del dispositivo (si fa una volta sola).</p>
-  <div class="field"><label>Email</label><input id="em" type="email" autocomplete="username"></div>
-  <div class="field"><label>Password</label><input id="pw" type="password" autocomplete="current-password"></div>
-  <button class="btn big" id="go">Entra</button></div>`;
-  $("#go").onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$("#em").value.trim(),password:$("#pw").value});
-    if(error) return toast("Accesso non riuscito: "+error.message,true); boot();};
+async function accedi(o, pin, salva=true){
+  const {data,error}=await nuovoClient(null).rpc("gc_accedi",{p_operatore:o.id, p_pin:pin});
+  if(error){ toast(error.message,true); return null; }
+  setToken(data.token, salva); S.op={id:data.id, nome:data.nome, ruolo:data.ruolo}; await caricaOps(); return data;
 }
+async function esciSessione(){ try{ await sb.rpc("gc_esci"); }catch(e){} setToken(null); S.op=null; }
 async function viewOperatore(){
-  try{ S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome")); }catch(e){}
+  S.op=null; let elenco=[];
+  try{ elenco = await q(nuovoClient(null).rpc("gc_elenco_operatori")); }catch(e){}
   app.innerHTML=`<header class="top"><h1>Chi sei?</h1></header>
-  <div class="grid-btns">${S.ops.map(o=>`<button class="pbtn" data-id="${o.id}">${esc(o.nome)}<small>${esc(o.ruolo)}</small></button>`).join("")}</div>
+  <div class="grid-btns">${elenco.map(o=>`<button class="pbtn" data-id="${o.id}">${esc(o.nome)}<small>${esc(o.ruolo)}</small></button>`).join("")}</div>
   <div style="margin-top:16px"><button class="btn sec big" id="nuovoOp">+ Nuovo operatore</button></div>`;
-  $("#nuovoOp").onclick=()=>autorizza(()=>editRow("operatori", null, viewOperatore));
-  app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>{const o=S.ops.find(x=>x.id===b.dataset.id);
-    askPin(o, ok=>{ if(!ok) return; S.op=o; localStorage.setItem("gc_op",JSON.stringify({id:o.id})); location.hash="#home"; route(); });});
+  // nuovo operatore: entra il responsabile solo per questa operazione, senza restare collegato
+  $("#nuovoOp").onclick=()=>scegliResp(elenco, o=>askPin(o, async pin=>{ if(!await accedi(o,pin,false)) return;
+    editRow("operatori", null, async()=>{ await esciSessione(); viewOperatore(); }, async()=>{ await esciSessione(); }); }));
+  app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>{ const o=elenco.find(x=>x.id===b.dataset.id);
+    askPin(o, async pin=>{ if(await accedi(o,pin)){ location.hash="#home"; route(); } }); });
 }
-// Chiede il PIN di un responsabile prima di un'operazione riservata
-function autorizza(cb){
-  const resp = S.ops.filter(o=>o.ruolo==="responsabile");
+function scegliResp(lista, cb){
+  const resp=lista.filter(o=>o.ruolo==="responsabile");
   if(!resp.length) return toast("Nessun responsabile attivo",true);
-  if(resp.length===1) return askPin(resp[0], ok=>ok&&cb());
+  if(resp.length===1) return cb(resp[0]);
   const m=modal(`<h3>Serve il PIN di un responsabile</h3><div class="grid-btns">${resp.map(o=>`<button class="pbtn" data-id="${o.id}">${esc(o.nome)}</button>`).join("")}</div>
   <div class="mfoot"><button class="btn sec" onclick="closeModal()">Annulla</button></div>`);
-  m.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>askPin(resp.find(o=>o.id===b.dataset.id), ok=>ok&&cb()));
+  m.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>cb(resp.find(o=>o.id===b.dataset.id)));
+}
+// Da collegati: chiede il PIN di un responsabile prima di un'operazione riservata
+function autorizza(cb){
+  scegliResp(S.ops, o=>askPin(o, async pin=>{ const {data,error}=await sb.rpc("gc_verifica_pin",{p_operatore:o.id, p_pin:pin});
+    if(error) return toast(error.message,true); if(!data) return toast("PIN errato",true); cb(); }));
 }
 function askPin(o, cb){
   let pin=""; const m=modal(`<h3>PIN di ${esc(o.nome)}</h3><div class="pindots" id="pd"></div>
@@ -214,9 +217,9 @@ function askPin(o, cb){
   const upd=()=>m.querySelector("#pd").textContent="•".repeat(pin.length)||" ";
   upd();
   m.querySelectorAll(".pad button").forEach(b=>b.onclick=()=>{const k=b.dataset.k;
-    if(k==="←") pin=pin.slice(0,-1); else if(k==="OK"){ if(pin===String(o.pin)){closeModal(); cb(true);} else {toast("PIN errato",true); pin="";} }
+    if(k==="←") pin=pin.slice(0,-1); else if(k==="OK"){ if(!pin) return; const p=pin; pin=""; upd(); closeModal(); cb(p); }
     else if(pin.length<8) pin+=k; upd();});
-  m.querySelector("#pc").onclick=()=>{closeModal(); cb(false);};
+  m.querySelector("#pc").onclick=closeModal;
 }
 function header(title, back="#home"){
   return `<header class="top">${back?`<button class="back" onclick="location.hash='${back}'">‹ Indietro</button>`:""}
@@ -275,7 +278,7 @@ async function viewHome(){
   <button class="back" id="cambia">Cambia</button></header><div id="ban"></div><div class="muted" style="margin:0 2px 12px;text-transform:capitalize">${fmtDay(new Date())}</div>
   <div class="tiles" id="tiles"></div>
   <div style="margin-top:16px"><button class="btn sec big" onclick="location.hash='#altro'">Altro ›</button></div>`;
-  $("#cambia").onclick=()=>{localStorage.removeItem("gc_op"); S.op=null; viewOperatore();};
+  $("#cambia").onclick=async()=>{ await esciSessione(); location.hash="#home"; viewOperatore(); };
   const [fr, nc, prodOggi, scad, pul] = await Promise.all([
     fridgeStatus(),
     q(sb.from("non_conformita").select("id").neq("stato","chiusa")),
@@ -418,13 +421,12 @@ async function viewRicevimento(){
     const out=$("#fotoOut"); out.innerHTML=`<div class="banner warn" style="margin-top:10px">Sto leggendo il documento…</div>`; $("#fotoBtn").disabled=true;
     try{
       const blob=await rimpicciolisci(file);
-      const path=`ricevimenti/${isoDate(new Date())}/${crypto.randomUUID()}.jpg`;
-      const up=await sb.storage.from("documenti").upload(path, blob, {contentType:"image/jpeg"});
-      if(up.error) throw new Error("Foto non salvata: "+up.error.message);
-      fotoPath=path;
-      const {data:{session}}=await sb.auth.getSession();
-      const res=await fetch("/api/gestionale/leggi-documento",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},
-        body:JSON.stringify({image:await aBase64(blob), mime:"image/jpeg"})});
+      const b64=await aBase64(blob);
+      const {data:doc,error:upErr}=await sb.from("documenti").insert({mime:"image/jpeg", dati:b64}).select("id").single();
+      if(upErr) throw new Error("Foto non salvata: "+upErr.message);
+      fotoPath=doc.id;
+      const res=await fetch("/api/gestionale/leggi-documento",{method:"POST",headers:{"Content-Type":"application/json","x-gc-token":TOK||""},
+        body:JSON.stringify({image:b64, mime:"image/jpeg"})});
       const d=await res.json().catch(()=>({}));
       if(!res.ok) throw new Error(d.detail||"Lettura non riuscita");
       if(d.leggibile===false) { out.innerHTML=`<div class="banner warn" style="margin-top:10px">Foto salvata, ma il documento non si legge bene: compila a mano o rifai la foto.</div>`; return; }
@@ -451,16 +453,16 @@ async function viewRicevimento(){
 // Foto più leggera (max 1800 px, JPEG) per salvarla e leggerla più in fretta
 async function rimpicciolisci(file){
   const img=await new Promise((ok,ko)=>{const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>ko(new Error("Immagine non valida")); i.src=URL.createObjectURL(file);});
-  const k=Math.min(1,1800/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement("canvas");
+  const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement("canvas");
   c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
   URL.revokeObjectURL(img.src);
-  return await new Promise(ok=>c.toBlob(ok,"image/jpeg",0.82));
+  return await new Promise(ok=>c.toBlob(ok,"image/jpeg",0.75));
 }
 const aBase64 = blob => new Promise(ok=>{const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]); r.readAsDataURL(blob);});
 async function vediFoto(path){
-  const {data,error}=await sb.storage.from("documenti").createSignedUrl(path, 600);
-  if(error) return toast("Foto non disponibile",true);
-  modal(`<h3>Documento</h3><img src="${esc(data.signedUrl)}" style="width:100%;border-radius:12px;background:#fff"><div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`);
+  const {data,error}=await sb.from("documenti").select("mime,dati").eq("id",path).single();
+  if(error||!data) return toast("Foto non disponibile",true);
+  modal(`<h3>Documento</h3><img src="data:${esc(data.mime)};base64,${esc(data.dati)}" style="width:100%;border-radius:12px;background:#fff"><div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`);
 }
 
 // ====== FRIGO ======
@@ -678,7 +680,7 @@ async function viewPannello(sub){
   if(S.op.ruolo!=="responsabile"){ app.innerHTML=header("Pannello operativo","#altro")+`<div class="hint">Accesso riservato al responsabile. Cambia operatore e entra con il tuo PIN.</div>`; return; }
   sub = sub||"preparazioni"; const cfg=ADMIN[sub];
   app.innerHTML = header("Pannello operativo","#altro")+`<div class="tabs">${Object.entries(ADMIN).map(([k,v])=>`<button class="${k===sub?"on":""}" onclick="location.hash='#pannello/${k}'">${v.t}</button>`).join("")}
-  <button onclick="esci()">Esci dal dispositivo</button></div>
+  <button onclick="esci()">Esci</button></div>
   <button class="btn" id="nw">+ Aggiungi</button><div class="list" id="ls" style="margin-top:12px"></div>`;
   let qy=sb.from(sub).select("*"); cfg.order.forEach(o=>qy=qy.order(o));
   const rows=await q(qy);
@@ -686,7 +688,7 @@ async function viewPannello(sub){
   $("#nw").onclick=()=>editRow(sub,null);
   app.querySelectorAll("#ls .row").forEach(el=>el.onclick=()=>editRow(sub, rows.find(r=>r.id===el.dataset.id)));
 }
-function editRow(table, r, after){
+function editRow(table, r, after, onCancel){
   after = after || (()=>viewPannello(table));
   const cfg=ADMIN[table]; const v=r||{attivo:true, allergeni:[]};
   const fld=f=>{ const val=v[f.k];
@@ -695,7 +697,8 @@ function editRow(table, r, after){
     if(f.type==="allergeni") return `<div class="checks">${ALLERGENI.map(a=>`<label class="chk" style="font-weight:600"><input type="checkbox" data-al="${a}" ${(val||[]).includes(a)?"checked":""} style="width:22px;height:22px"> ${a}</label>`).join("")}</div>`;
     return `<input id="f_${f.k}" type="${f.type==="number"?"number":f.type==="date"?"date":"text"}" ${f.type==="number"?'step="any"':""} value="${esc(val??"")}">`; };
   const m=modal(`<h3>${r?"Modifica":"Nuovo"} — ${esc(cfg.t)}</h3>${cfg.fields.map(f=>`<div class="field"><label>${esc(f.l)}${f.req?" *":""}</label>${fld(f)}</div>`).join("")}
-  <div class="mfoot">${r?`<button class="btn bad" id="del">Elimina</button>`:""}<button class="btn sec" onclick="closeModal()">Annulla</button><button class="btn" id="sv">Salva</button></div>`);
+  <div class="mfoot">${r?`<button class="btn bad" id="del">Elimina</button>`:""}<button class="btn sec" id="an">Annulla</button><button class="btn" id="sv">Salva</button></div>`, onCancel);
+  m.querySelector("#an").onclick=()=>{ closeModal(); onCancel&&onCancel(); };
   m.querySelector("#sv").onclick=async()=>{ const o={};
     for(const f of cfg.fields){
       if(f.type==="allergeni"){ o[f.k]=[...m.querySelectorAll("[data-al]:checked")].map(x=>x.dataset.al); continue; }
@@ -704,14 +707,14 @@ function editRow(table, r, after){
       if(f.req && (x===null||x==="")) return toast(`Compila: ${f.l}`,true);
       o[f.k]=x; }
     if(r) await q(sb.from(table).update(o).eq("id",r.id)); else await q(sb.from(table).insert(o));
-    if(table==="operatori") S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome"));
-    toast("Salvato"); after(); };
+    if(table==="operatori" && S.op) await caricaOps();
+    closeModal(); toast("Salvato"); after(); };
   m.querySelector("#del")?.addEventListener("click",async()=>{ if(!confirm("Eliminare definitivamente? Se ha già dei registri collegati, meglio impostare Attivo = No.")) return;
     const {error}=await sb.from(table).delete().eq("id",r.id);
     if(error) return toast("Non eliminabile perché collegato a registri: impostalo come non attivo.",true);
-    toast("Eliminato"); after(); });
+    closeModal(); toast("Eliminato"); after(); });
 }
-async function esci(){ if(!confirm("Scollegare questo dispositivo? Servirà di nuovo email e password.")) return; localStorage.removeItem("gc_op"); await sb.auth.signOut(); location.hash=""; boot(); }
+async function esci(){ await esciSessione(); location.hash="#home"; viewOperatore(); }
 
 boot();
 </script>
