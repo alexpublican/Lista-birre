@@ -38,6 +38,7 @@ box-shadow:0 1px 3px #0002;display:flex;flex-direction:column;justify-content:sp
 .banner{border-radius:var(--r);padding:12px 16px;margin-bottom:14px;font-weight:600}
 .banner.bad{background:var(--badbg);color:var(--bad)} .banner.warn{background:var(--warnbg);color:var(--warn)} .banner.ok{background:var(--okbg);color:var(--ok)}
 .banner a{color:inherit}
+h3.sez{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:18px 2px 8px}
 #ptr{position:fixed;left:50%;top:0;transform:translate(-50%,-60px);z-index:50;width:44px;height:44px;border-radius:50%;background:var(--card);
 box-shadow:0 2px 8px #0003;display:grid;place-items:center;font-size:22px;color:var(--brand);pointer-events:none;opacity:0}
 #ptr.go{color:var(--ok)} #ptr.spin{animation:ptrs .8s linear infinite}
@@ -394,7 +395,7 @@ async function viewProduzione(reparto){
   $("#c").innerHTML = `
   ${scaduteOra.length?`<div class="banner bad">${scaduteOra.length} preparazioni scadute da eliminare (in fondo alla lista)</div>`:""}
   <h2>${{cucina:"Cosa hai preparato?", panini:"Quali panini hai preparato?", sala:"Cosa hai aperto o preparato?"}[reparto]}</h2>
-  ${preps.length?`<div class="grid-btns">${preps.map(p=>`<button class="pbtn" data-id="${p.id}">${esc(p.nome)}<small>${p.durata_ore?durTxt(p.durata_ore):reparto==="sala"?(p.tipo_base==="aperto"?"aperto il":"preparato il"):""}${p.durata_sottovuoto_ore?` · sottovuoto ${durTxt(p.durata_sottovuoto_ore)}`:""}</small></button>`).join("")}</div>`
+  ${preps.length? gruppiPrep(preps).map(([tit,lista])=>`${tit?`<h3 class="sez">${esc(tit)}</h3>`:""}<div class="grid-btns">${lista.map(p=>`<button class="pbtn" data-id="${p.id}">${esc(p.nome)}<small>${p.durata_ore?durTxt(p.durata_ore):reparto==="sala"?(p.tipo_base==="aperto"?"aperto il":"preparato il"):""}${p.durata_sottovuoto_ore?` · sottovuoto ${durTxt(p.durata_sottovuoto_ore)}`:""}</small></button>`).join("")}</div>`).join("")
    :`<div class="hint">Nessuna voce. Il responsabile le aggiunge dal pannello operativo.</div>`}
   <h2>In frigo (attive)</h2>
   <div class="list">${attive.length? attive.sort((a,b)=>(a.scade_il?new Date(a.scade_il):Infinity)-(b.scade_il?new Date(b.scade_il):Infinity)).map(rowProd).join("") : `<div class="muted">Nessuna preparazione attiva.</div>`}</div>
@@ -402,6 +403,13 @@ async function viewProduzione(reparto){
   <div class="list">${oggi.filter(p=>p.stato!=="attivo").map(rowProd).join("")||`<div class="muted">—</div>`}</div>`;
   app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>nuovaProd(preps.find(p=>p.id===b.dataset.id), reparto));
   app.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>azioneProd(b.dataset.act, oggi.find(p=>p.id===b.dataset.id), reparto));
+}
+const SEZIONI = {antipasti:"Antipasti", primi:"Primi", secondi:"Secondi", dolci:"Dolci", base:"Preparazioni base"};
+function gruppiPrep(preps){
+  if(!preps.some(p=>p.sezione)) return [[null,preps]];
+  const out=Object.entries(SEZIONI).map(([k,t])=>[t,preps.filter(p=>p.sezione===k)]).filter(g=>g[1].length);
+  const altre=preps.filter(p=>!SEZIONI[p.sezione]); if(altre.length) out.push(["Altre preparazioni",altre]);
+  return out;
 }
 const durTxt = h => h>=48 && h%24===0 ? (h/24)+" gg" : h+" h";
 function rowProd(p){
@@ -721,7 +729,7 @@ function stScad(s){ if(!s.ultima_data) return "bad"; const p=prossima(s); if(p<s
 // ====== PANNELLO OPERATIVO (nascosto) ======
 const ADMIN = {
   preparazioni:{t:"Preparazioni e panini", order:["reparto","ordine","nome"], fields:[
-    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini","sala"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
+    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini","sala"]},{k:"sezione",l:"Sezione (solo cucina)",type:"select",opts:["","antipasti","primi","secondi","dolci","base"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
     {k:"durata_ore",l:"Conservazione fresco / aperto (ore, vuoto = non indicata)",type:"number"},{k:"conservazione_a",l:"Si conserva",type:"select",opts:["frigo","ambiente"]},{k:"tipo_base",l:"Etichetta sala proposta (solo sala)",type:"select",opts:["aperto","fresco"]},{k:"durata_sottovuoto_ore",l:"Conservazione sottovuoto (ore, vuoto = non previsto)",type:"number"},
     {k:"durata_abbattuto_ore",l:"Conservazione abbattuto (ore, vuoto = come fresco)",type:"number"},
     {k:"durata_congelato_giorni",l:"Conservazione congelato, a −18 °C (giorni, vuoto = non si congela)",type:"number"},
