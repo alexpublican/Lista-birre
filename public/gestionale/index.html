@@ -189,7 +189,8 @@ function viewLogin(){
   $("#go").onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$("#em").value.trim(),password:$("#pw").value});
     if(error) return toast("Accesso non riuscito: "+error.message,true); boot();};
 }
-function viewOperatore(){
+async function viewOperatore(){
+  try{ S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome")); }catch(e){}
   app.innerHTML=`<header class="top"><h1>Chi sei?</h1></header>
   <div class="grid-btns">${S.ops.map(o=>`<button class="pbtn" data-id="${o.id}">${esc(o.nome)}<small>${esc(o.ruolo)}</small></button>`).join("")}</div>
   <div style="margin-top:16px"><button class="btn sec big" id="nuovoOp">+ Nuovo operatore</button></div>`;
