@@ -373,7 +373,14 @@ function nuovaProd(prep, reparto){
 async function viewRicevimento(){
   const forn = await q(sb.from("fornitori").select("*").eq("stato","approvato").order("ragione_sociale"));
   let merce="deperibile"; const ctr={}; CONTROLLI_RIC.forEach(c=>ctr[c]=true);
+  let fotoPath=null, righe=[];
   app.innerHTML = header("Ricevimento merci")+`
+  <div class="row" style="display:block;margin-bottom:6px">
+    <button class="btn big" id="fotoBtn">📷 Fotografa bolla o fattura</button>
+    <input type="file" id="fotoIn" accept="image/*" capture="environment" style="display:none">
+    <div class="muted" style="font-size:14px;margin-top:8px">L'app legge fornitore, numero, prodotti e lotti. Controlla sempre prima di salvare.</div>
+    <div id="fotoOut"></div>
+  </div>
   <div class="field"><label>Fornitore</label><select id="fo"><option value="">— scegli —</option>${forn.map(f=>`<option value="${f.id}">${esc(f.ragione_sociale)}</option>`).join("")}</select>
   ${forn.length?"":`<div class="muted" style="margin-top:6px">Nessun fornitore approvato: si aggiungono dal pannello.</div>`}</div>
   <div class="field"><label>Tipo di merce</label><div class="seg" id="mr">${Object.entries(MERCI).map(([k,v])=>`<button data-v="${k}" class="${k===merce?"on":""}">${v.l}</button>`).join("")}</div></div>
@@ -397,13 +404,62 @@ async function viewRicevimento(){
     if(!$("#fo").value) return toast("Scegli il fornitore",true);
     if(MERCI[merce].max!==null && $("#te").value==="") return toast("Inserisci la temperatura",true);
     const rec={fornitore_id:$("#fo").value, tipo_merce:merce, temperatura: $("#te").value? Number($("#te").value.replace(",",".")):null, ddt:$("#dd").value||null,
-      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id};
+      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:fotoPath, righe};
     await q(sb.from("ricevimenti").insert(rec));
     if(esito==="respinto"){ const f=forn.find(x=>x.id===rec.fornitore_id);
       const motivi=[...Object.entries(ctr).filter(([k,v])=>!v).map(([k])=>k), tempOk()===false?`temperatura ${rec.temperatura} °C`:null].filter(Boolean);
       await apriNC("Ricevimento merci", `Merce respinta da ${f?.ragione_sociale||"fornitore"} (DDT ${rec.ddt||"-"}): ${motivi.join("; ")||rec.note||"vedi note"}. Se resta in locale: area "PRODOTTI NON CONFORMI".`); }
     toast(esito==="accettato"?"Merce accettata":"Merce respinta: aperta non conformità"); location.hash="#home"; };
   $("#ac").onclick=()=>save("accettato"); $("#rs").onclick=()=>save("respinto");
+  $("#fotoBtn").onclick=()=>$("#fotoIn").click();
+  $("#fotoIn").onchange=async e=>{
+    const file=e.target.files?.[0]; if(!file) return; e.target.value="";
+    const out=$("#fotoOut"); out.innerHTML=`<div class="banner warn" style="margin-top:10px">Sto leggendo il documento…</div>`; $("#fotoBtn").disabled=true;
+    try{
+      const blob=await rimpicciolisci(file);
+      const path=`ricevimenti/${isoDate(new Date())}/${crypto.randomUUID()}.jpg`;
+      const up=await sb.storage.from("documenti").upload(path, blob, {contentType:"image/jpeg"});
+      if(up.error) throw new Error("Foto non salvata: "+up.error.message);
+      fotoPath=path;
+      const {data:{session}}=await sb.auth.getSession();
+      const res=await fetch("/api/gestionale/leggi-documento",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},
+        body:JSON.stringify({image:await aBase64(blob), mime:"image/jpeg"})});
+      const d=await res.json().catch(()=>({}));
+      if(!res.ok) throw new Error(d.detail||"Lettura non riuscita");
+      if(d.leggibile===false) { out.innerHTML=`<div class="banner warn" style="margin-top:10px">Foto salvata, ma il documento non si legge bene: compila a mano o rifai la foto.</div>`; return; }
+      righe=(d.righe||[]).filter(r=>r.prodotto);
+      // compila i campi
+      const tipoDoc=d.tipo&&d.tipo!=="Altro"?d.tipo:"Documento";
+      $("#dd").value=[tipoDoc, d.numero?"n. "+d.numero:"", d.data?"del "+d.data:""].filter(Boolean).join(" ");
+      if(righe.length) $("#pr").value=righe.map(r=>r.prodotto).join(", ");
+      const lt=righe.filter(r=>r.lotto).map(r=>`${r.prodotto}: ${r.lotto}`); if(lt.length) $("#lo").value=lt.join("; ");
+      const norm=x=>String(x||"").toLowerCase().replace(/s\.?r\.?l\.?|s\.?p\.?a\.?|s\.?n\.?c\.?|s\.?a\.?s\.?|[^a-z0-9]/g,"");
+      const nf=norm(d.fornitore); const match=nf? forn.find(f=>{const a=norm(f.ragione_sociale); return a&&(a.includes(nf)||nf.includes(a));}) : null;
+      let fHtml="";
+      if(match){ $("#fo").value=match.id; fHtml=`<span class="chip ok">Fornitore: ${esc(match.ragione_sociale)}</span>`; }
+      else if(d.fornitore){ fHtml=`<div class="banner warn" style="margin-top:8px">Fornitore non in elenco: <b>${esc(d.fornitore)}</b> <button class="btn sm" id="addF">Aggiungi e seleziona</button></div>`; }
+      out.innerHTML=`<div class="banner ok" style="margin-top:10px">Documento letto: controlla i campi qui sotto.</div>${fHtml}
+        ${righe.length?`<div style="margin-top:8px">${tab(["Prodotto","Q.tà","Lotto","Scadenza"], righe.map(r=>[r.prodotto, [r.quantita,r.unita].filter(Boolean).join(" "), r.lotto||"", r.scadenza||""]))}</div>`:""}`;
+      $("#addF")?.addEventListener("click",async()=>{ const [nuovo]=await q(sb.from("fornitori").insert({ragione_sociale:d.fornitore, stato:"approvato", prodotti: righe.slice(0,5).map(r=>r.prodotto).join(", ")||null}).select());
+        forn.push(nuovo); $("#fo").insertAdjacentHTML("beforeend",`<option value="${nuovo.id}">${esc(nuovo.ragione_sociale)}</option>`); $("#fo").value=nuovo.id;
+        $("#addF").closest(".banner").outerHTML=`<span class="chip ok">Fornitore aggiunto: ${esc(nuovo.ragione_sociale)}</span>`; toast("Fornitore aggiunto: completa la scheda dal pannello"); });
+    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)}${fotoPath?" La foto è comunque salvata.":""} Compila a mano.</div>`; }
+    finally{ $("#fotoBtn").disabled=false; }
+  };
+}
+// Foto più leggera (max 1800 px, JPEG) per salvarla e leggerla più in fretta
+async function rimpicciolisci(file){
+  const img=await new Promise((ok,ko)=>{const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>ko(new Error("Immagine non valida")); i.src=URL.createObjectURL(file);});
+  const k=Math.min(1,1800/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement("canvas");
+  c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  URL.revokeObjectURL(img.src);
+  return await new Promise(ok=>c.toBlob(ok,"image/jpeg",0.82));
+}
+const aBase64 = blob => new Promise(ok=>{const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]); r.readAsDataURL(blob);});
+async function vediFoto(path){
+  const {data,error}=await sb.storage.from("documenti").createSignedUrl(path, 600);
+  if(error) return toast("Foto non disponibile",true);
+  modal(`<h3>Documento</h3><img src="${esc(data.signedUrl)}" style="width:100%;border-radius:12px;background:#fff"><div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`);
 }
 
 // ====== FRIGO ======
@@ -517,7 +573,9 @@ async function viewAltro(sub){
   }
   if(sub==="ricevimenti"){ const [fo,r]=await Promise.all([q(sb.from("fornitori").select("id,ragione_sociale")), q(sb.from("ricevimenti").select("*").order("created_at",{ascending:false}).limit(100))]);
     c.innerHTML=`<div class="noprint" style="margin-bottom:10px"><button class="btn sm sec" onclick="printDoc()">🖨 Stampa / PDF</button></div>`+tab(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"],
-      r.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l,x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)])); return; }
+      r.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l,x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)]))
+      +(r.some(x=>x.foto_path)?`<h2 class="noprint">Foto dei documenti</h2><div class="list noprint">${r.filter(x=>x.foto_path).map(x=>`<div class="row"><div class="grow"><div class="ti">${esc(fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"")}</div><div class="su">${fmtDT(x.created_at)} · ${esc(x.ddt||"")}</div></div><button class="btn sm sec" data-foto="${esc(x.foto_path)}">📄 Vedi</button></div>`).join("")}</div>`:"");
+    c.querySelectorAll("[data-foto]").forEach(b=>b.onclick=()=>vediFoto(b.dataset.foto)); return; }
   if(sub==="nc"){ const r=await q(sb.from("non_conformita").select("*").order("created_at",{ascending:false}).limit(200));
     const resp = S.op.ruolo==="responsabile";
     c.innerHTML = `<div class="list">${r.map(n=>`<div class="row"><div class="grow"><div class="ti">${esc(n.origine)} <span class="chip ${n.stato==="chiusa"?"ok":"bad"}">${n.stato}</span></div>

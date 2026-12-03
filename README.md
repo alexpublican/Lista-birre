@@ -37,6 +37,10 @@ tabella allergeni, e un pannello operativo per il responsabile. È una pagina un
 `cbpnoaxlzlhmbgmwvkcg`). Si entra con l'account del dispositivo (email e password di Supabase Auth),
 poi ogni persona sceglie il proprio nome e inserisce il PIN. Il service worker del menù non tocca questa cartella.
 
+Nel ricevimento merci si può fotografare la bolla o la fattura: la foto va nello Storage del progetto Gestionale
+(bucket privato `documenti`) e il server la fa leggere a Gemini (`/api/gestionale/leggi-documento`, `worker/gestionale.ts`,
+usa la stessa `GEMINI_API_KEY` del menù e accetta solo dispositivi collegati al Gestionale).
+
 ## Com'è fatto
 
 | Parte | Dove | Cosa fa |

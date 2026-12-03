@@ -1,14 +1,17 @@
 // Punto di ingresso del server su Cloudflare:
+// - /api/gestionale/* → Gestionale HACCP (lettura foto bolle/fatture)
 // - /api/*  → le API (Supabase dietro)
 // - tutto il resto → il sito (file statici della cartella dist, con fallback alla app React)
 // - lavori programmati: backup notturno; ogni ora traduzioni mancanti (birre, menù e didascalie del locale), email e loghi del menù da scaricare
 import { dailyJob, fillLocaleTranslations, fillMenuTranslations, fillMissingTranslations, handleApi, importMenuPhotos, sendPendingNotifications } from "./api";
 import { Db } from "./db";
 import type { Ctx, Env } from "./env";
+import { handleGestionale } from "./gestionale";
 
 export default {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const url = new URL(req.url);
+    if (url.pathname.startsWith("/api/gestionale/")) return handleGestionale(req, env, url);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return handleApi(req, env, ctx);
     return env.ASSETS.fetch(req);
   },
