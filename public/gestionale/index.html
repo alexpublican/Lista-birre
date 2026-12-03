@@ -187,9 +187,19 @@ function viewLogin(){
 function viewOperatore(){
   app.innerHTML=`<header class="top"><h1>Chi sei?</h1></header>
   <div class="grid-btns">${S.ops.map(o=>`<button class="pbtn" data-id="${o.id}">${esc(o.nome)}<small>${esc(o.ruolo)}</small></button>`).join("")}</div>
-  ${S.ops.length?"":`<div class="hint">Nessun operatore. Accedi al pannello per crearne.</div>`}`;
+  <div style="margin-top:16px"><button class="btn sec big" id="nuovoOp">+ Nuovo operatore</button></div>`;
+  $("#nuovoOp").onclick=()=>autorizza(()=>editRow("operatori", null, viewOperatore));
   app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>{const o=S.ops.find(x=>x.id===b.dataset.id);
     askPin(o, ok=>{ if(!ok) return; S.op=o; localStorage.setItem("gc_op",JSON.stringify({id:o.id})); location.hash="#home"; route(); });});
+}
+// Chiede il PIN di un responsabile prima di un'operazione riservata
+function autorizza(cb){
+  const resp = S.ops.filter(o=>o.ruolo==="responsabile");
+  if(!resp.length) return toast("Nessun responsabile attivo",true);
+  if(resp.length===1) return askPin(resp[0], ok=>ok&&cb());
+  const m=modal(`<h3>Serve il PIN di un responsabile</h3><div class="grid-btns">${resp.map(o=>`<button class="pbtn" data-id="${o.id}">${esc(o.nome)}</button>`).join("")}</div>
+  <div class="mfoot"><button class="btn sec" onclick="closeModal()">Annulla</button></div>`);
+  m.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>askPin(resp.find(o=>o.id===b.dataset.id), ok=>ok&&cb()));
 }
 function askPin(o, cb){
   let pin=""; const m=modal(`<h3>PIN di ${esc(o.nome)}</h3><div class="pindots" id="pd"></div>
@@ -557,7 +567,11 @@ async function viewAltro(sub){
     ${r.map(p=>`<tr><td>${esc(p.nome)}</td>${ALLERGENI.map(a=>`<td>${p.allergeni?.includes(a)?"●":""}</td>`).join("")}</tr>`).join("")}</table></div>`; return; }
   if(sub==="personale"){ const r=await q(sb.from("operatori").select("nome,ruolo,attestato_scadenza,attivo").eq("attivo",true).order("nome"));
     c.innerHTML=tab(["Nome","Ruolo","Attestato alimentarista"], r.map(o=>[o.nome,o.ruolo, o.attestato_scadenza? (new Date(o.attestato_scadenza)<new Date()?"SCADUTO il ":"valido fino al ")+fmtD(o.attestato_scadenza):"non inserito"]))
-    +`<p class="muted">Corsi di formazione almeno ogni 2 anni e a ogni nuova assunzione. Le date si aggiornano dal pannello.</p>`; return; }
+    +`<p class="muted">Corsi di formazione almeno ogni 2 anni e a ogni nuova assunzione.</p>
+    <div class="mfoot noprint"><button class="btn" id="nuovoOp">+ Nuovo operatore</button><button class="btn sec" id="gestOp">Modifica operatori</button></div>`;
+    $("#nuovoOp").onclick=()=>{ const go=()=>editRow("operatori", null, ()=>viewAltro("personale")); S.op.ruolo==="responsabile"? go() : autorizza(go); };
+    $("#gestOp").onclick=()=>{ location.hash="#pannello/operatori"; };
+    return; }
 }
 const opName = id => S.ops.find(o=>o.id===id)?.nome || "";
 function tab(head, rows){ return `<div style="overflow:auto"><table class="t"><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr>
@@ -608,7 +622,8 @@ async function viewPannello(sub){
   $("#nw").onclick=()=>editRow(sub,null);
   app.querySelectorAll("#ls .row").forEach(el=>el.onclick=()=>editRow(sub, rows.find(r=>r.id===el.dataset.id)));
 }
-function editRow(table, r){
+function editRow(table, r, after){
+  after = after || (()=>viewPannello(table));
   const cfg=ADMIN[table]; const v=r||{attivo:true, allergeni:[]};
   const fld=f=>{ const val=v[f.k];
     if(f.type==="select") return `<select id="f_${f.k}">${f.opts.map(o=>`<option ${o===val?"selected":""}>${o}</option>`).join("")}</select>`;
@@ -626,11 +641,11 @@ function editRow(table, r){
       o[f.k]=x; }
     if(r) await q(sb.from(table).update(o).eq("id",r.id)); else await q(sb.from(table).insert(o));
     if(table==="operatori") S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome"));
-    toast("Salvato"); viewPannello(table); };
+    toast("Salvato"); after(); };
   m.querySelector("#del")?.addEventListener("click",async()=>{ if(!confirm("Eliminare definitivamente? Se ha già dei registri collegati, meglio impostare Attivo = No.")) return;
     const {error}=await sb.from(table).delete().eq("id",r.id);
     if(error) return toast("Non eliminabile perché collegato a registri: impostalo come non attivo.",true);
-    toast("Eliminato"); viewPannello(table); });
+    toast("Eliminato"); after(); });
 }
 async function esci(){ if(!confirm("Scollegare questo dispositivo? Servirà di nuovo email e password.")) return; localStorage.removeItem("gc_op"); await sb.auth.signOut(); location.hash=""; boot(); }
 
