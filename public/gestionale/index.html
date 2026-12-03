@@ -113,8 +113,16 @@ const SUPABASE_KEY = "sb_publishable_1_y2r-vWA9EAgZ3oLpRMCA_zaOe9pS4";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const ALLERGENI = ["Glutine","Crostacei","Uova","Pesce","Arachidi","Soia","Latte","Frutta a guscio","Sedano","Senape","Sesamo","Solfiti","Lupini","Molluschi"];
-const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattuto", congelato:"Congelato", scongelato:"Scongelato"};
-const DATA_LBL = {fresco:"Prodotto il", sottovuoto:"Prodotto il", abbattuto:"Prodotto il", congelato:"Congelato il", scongelato:"Scongelato il"};
+const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattuto", gelo:"Gelo", congelato:"Congelato", scongelato:"Scongelato"};
+const DATA_LBL = {fresco:"Prodotto il", sottovuoto:"Prodotto il", abbattuto:"Prodotto il", gelo:"Prodotto il", congelato:"Congelato il", scongelato:"Scongelato il"};
+// Ore di conservazione per tipo (null = non impostata nel pannello)
+function durataOre(prep, tipo){
+  const g = v => v ? v*24 : null;
+  return {fresco:prep.durata_ore, sottovuoto:prep.durata_sottovuoto_ore||null, abbattuto:prep.durata_abbattuto_ore||prep.durata_ore,
+    gelo:g(prep.durata_gelo_giorni), congelato:g(prep.durata_congelato_giorni), scongelato:Math.min(prep.durata_ore,24)}[tipo] ?? null;
+}
+const FREDDO = t => (t==="gelo"||t==="congelato") ? "a −18 °C" : "a +4 °C";
+function testoConserv(prep, tipo){ const h=durataOre(prep,tipo); return h? `${durTxt(h)} ${FREDDO(tipo)}` : null; }
 const MERCI = {deperibile:{l:"Deperibili",max:7},pesce:{l:"Pesce",max:5},surgelato:{l:"Surgelati",max:-18},secco:{l:"Secco / ambiente",max:null}};
 const CONTROLLI_RIC = ["Merce corrispondente all'ordine","Etichette presenti e leggibili","Scadenze valide","Aspetto, colore e odore normali","Imballi integri, nessun segno di infestanti","Mezzo e trasportatore puliti"];
 
@@ -148,6 +156,7 @@ function labelHTML(p){
   <div class="nm">${esc(p.nome)}</div>
   <div class="sm">${esc(TIPI_PROD[p.tipo]||"")}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · Lotto: ${esc(p.lotti)}`:""}</div>
   <div class="ex">${DATA_LBL[p.tipo]||"Prodotto il"}: ${fmtD(p.prodotta_il)} ${fmtT(p.prodotta_il)}</div>
+  ${p.conservazione?`<div class="sm"><b>Conservazione: ${esc(p.conservazione)}</b></div>`:""}
   <div class="sm">Operatore: ${esc(opn)}</div>
   ${p.tipo==="scongelato"?`<div class="sm"><b>NON RICONGELARE</b></div>`:""}</div>`;
 }
@@ -306,7 +315,7 @@ async function viewProduzione(reparto){
 const durTxt = h => h>=48 && h%24===0 ? (h/24)+" gg" : h+" h";
 function rowProd(p){
   const sc=p.scade_il?new Date(p.scade_il):null, now=new Date();
-  const st = p.stato!=="attivo" ? `<span class="chip">${p.stato}</span>` : !sc ? `<span class="chip">in congelatore</span>` : sc<now ? `<span class="chip bad">SCADUTO</span>` : sc<=endDay()? `<span class="chip warn">scade oggi ${fmtT(sc)}</span>` : `<span class="chip ok">fino al ${fmtD(sc)}</span>`;
+  const st = p.stato!=="attivo" ? `<span class="chip">${p.stato}</span>` : !sc ? `<span class="chip">${p.tipo==="gelo"||p.tipo==="congelato"?"in congelatore":"durata non impostata"}</span>` : sc<now ? `<span class="chip bad">SCADUTO</span>` : sc<=endDay()? `<span class="chip warn">scade oggi ${fmtT(sc)}</span>` : `<span class="chip ok">fino al ${fmtD(sc)}</span>`;
   const opn = S.ops.find(o=>o.id===p.operatore_id)?.nome||"";
   return `<div class="row"><div class="grow"><div class="ti">${esc(p.nome)} ${st}</div>
   <div class="su">${fmtDT(p.prodotta_il)} · ${esc(TIPI_PROD[p.tipo])}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · lotto ${esc(p.lotti)}`:""} · ${esc(opn)}</div></div>
@@ -318,7 +327,7 @@ async function azioneProd(act, p, reparto){
   toast(act==="consumato"?"Segnato come finito":"Segnato come buttato"); viewProduzione(reparto);
 }
 function nuovaProd(prep, reparto){
-  const tipi = ["fresco"]; if(prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina") tipi.push("abbattuto","congelato","scongelato");
+  const tipi = ["fresco"]; if(prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina") tipi.push("abbattuto","gelo","congelato","scongelato"); else tipi.push("gelo");
   const unita = reparto==="panini" ? ["pz"] : ["porz.","kg","vaschette","pz"];
   let tipo="fresco", qta = reparto==="panini"?1:"", un=unita[0], copie=1;
   const m = modal(`<h3>${esc(prep.nome)}</h3>
@@ -329,10 +338,10 @@ function nuovaProd(prep, reparto){
   <div class="field"><label>Etichette da stampare</label><div class="stepper"><button id="cm">−</button><input id="cp" value="1" inputmode="numeric"><button id="cpp">+</button></div></div>
   <div id="prev"></div>
   <div class="mfoot"><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva e stampa</button></div>`);
-  const draft = ()=>{ const h = tipo==="sottovuoto"?prep.durata_sottovuoto_ore : tipo==="scongelato"? Math.min(prep.durata_ore,24) : tipo==="congelato"? null : prep.durata_ore;
+  const draft = ()=>{ const h = durataOre(prep, tipo);
     const now=new Date(); return {nome:prep.nome, reparto, preparazione_id:prep.id, tipo, quantita: m.querySelector("#qt").value? Number(String(m.querySelector("#qt").value).replace(",",".")):null,
       unita:m.querySelector("#un").value, lotti:m.querySelector("#lt").value.trim()||null, allergeni:prep.allergeni||[], prodotta_il:now.toISOString(),
-      scade_il: h==null? null : new Date(now.getTime()+h*3600e3).toISOString(), operatore_id:S.op.id}; };
+      scade_il: h==null? null : new Date(now.getTime()+h*3600e3).toISOString(), conservazione: testoConserv(prep,tipo), operatore_id:S.op.id}; };
   const prev = ()=>{ m.querySelector("#prev").innerHTML = labelHTML(draft()); };
   m.querySelectorAll("#tp button").forEach(b=>b.onclick=()=>{tipo=b.dataset.v; m.querySelectorAll("#tp button").forEach(x=>x.classList.toggle("on",x===b)); prev();});
   const step=(id,d,min)=>{const i=m.querySelector(id); const v=Math.max(min,(Number(String(i.value).replace(",","."))||0)+d); i.value=v; prev();};
@@ -560,9 +569,11 @@ function stScad(s){ if(!s.ultima_data) return "bad"; const p=prossima(s); if(p<s
 const ADMIN = {
   preparazioni:{t:"Preparazioni e panini", order:["reparto","ordine","nome"], fields:[
     {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
-    {k:"durata_ore",l:"Durata in frigo (ore)",type:"number",req:1},{k:"durata_sottovuoto_ore",l:"Durata sottovuoto (ore, vuoto = non previsto)",type:"number"},
+    {k:"durata_ore",l:"Conservazione fresco, a +4 °C (ore)",type:"number",req:1},{k:"durata_sottovuoto_ore",l:"Conservazione sottovuoto (ore, vuoto = non previsto)",type:"number"},
+    {k:"durata_abbattuto_ore",l:"Conservazione abbattuto (ore, vuoto = come fresco)",type:"number"},{k:"durata_gelo_giorni",l:"Conservazione gelo, a −18 °C (giorni)",type:"number"},
+    {k:"durata_congelato_giorni",l:"Conservazione congelato, a −18 °C (giorni)",type:"number"},
     {k:"allergeni",l:"Allergeni",type:"allergeni"},{k:"note",l:"Note"},{k:"ordine",l:"Ordine in elenco",type:"number"},{k:"attivo",l:"Attivo",type:"bool"}],
-    line:r=>`${r.nome}`, sub:r=>`${r.reparto} · ${r.durata_ore} h${r.durata_sottovuoto_ore?` · sottovuoto ${r.durata_sottovuoto_ore} h`:""}${r.allergeni?.length?" · "+r.allergeni.join(", "):""}${r.attivo?"":" · disattivato"}`},
+    line:r=>`${r.nome}`, sub:r=>`${r.reparto} · fresco ${r.durata_ore} h${r.durata_sottovuoto_ore?` · sottovuoto ${r.durata_sottovuoto_ore} h`:""}${r.durata_abbattuto_ore?` · abbattuto ${r.durata_abbattuto_ore} h`:""}${r.durata_gelo_giorni?` · gelo ${r.durata_gelo_giorni} gg`:""}${r.durata_congelato_giorni?` · congelato ${r.durata_congelato_giorni} gg`:""}${r.allergeni?.length?" · "+r.allergeni.join(", "):""}${r.attivo?"":" · disattivato"}`},
   apparecchi:{t:"Frigo e congelatori", order:["numero"], fields:[
     {k:"numero",l:"Numero",type:"number",req:1},{k:"nome",l:"Nome",req:1},{k:"zona",l:"Zona",req:1},{k:"contenuto",l:"Contenuto"},
     {k:"tipo",l:"Tipo",type:"select",opts:["frigo","congelatore","bevande"]},{k:"setpoint",l:"Valore impostato (°C)",type:"number",req:1},
