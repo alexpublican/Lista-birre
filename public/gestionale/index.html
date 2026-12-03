@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Gestionale Cassina</title>
+<meta name="theme-color" content="#5b3a1a">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style id="pagestyle"></style>
+<style>
+:root{--bg:#f5f2ec;--card:#fff;--ink:#2a2118;--mute:#7a6f63;--line:#e4ddd2;--brand:#5b3a1a;--brand2:#b9772b;
+--ok:#2e7d32;--okbg:#e5f4e4;--warn:#b26a00;--warnbg:#fdf1d8;--bad:#c62828;--badbg:#fbe9e9;--r:16px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+#app{max-width:1100px;margin:0 auto;padding:12px 14px 90px}
+header.top{display:flex;align-items:center;gap:10px;padding:6px 2px 12px}
+header.top h1{font-size:20px;margin:0;flex:1}
+header.top .op{font-size:15px;color:var(--mute)}
+.back{border:0;background:var(--card);border-radius:12px;padding:10px 14px;font-weight:600;box-shadow:0 1px 2px #0001}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:14px;font-weight:600;background:#eee}
+.ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+.chip.ok{background:var(--okbg)} .chip.warn{background:var(--warnbg)} .chip.bad{background:var(--badbg)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.tile{border:0;background:var(--card);border-radius:var(--r);padding:22px 18px;min-height:140px;text-align:left;
+box-shadow:0 1px 3px #0002;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer}
+.tile .ic{font-size:34px}
+.tile .t{font-size:22px;font-weight:700}
+.tile .s{font-size:15px;color:var(--mute)}
+.tile.alert{outline:3px solid var(--bad)}
+.tile.att{outline:3px solid #e8b74a}
+.banner{border-radius:var(--r);padding:12px 16px;margin-bottom:14px;font-weight:600}
+.banner.bad{background:var(--badbg);color:var(--bad)} .banner.warn{background:var(--warnbg);color:var(--warn)} .banner.ok{background:var(--okbg);color:var(--ok)}
+.banner a{color:inherit}
+.btn{border:0;border-radius:14px;padding:14px 18px;font-weight:700;background:var(--brand);color:#fff;cursor:pointer;min-height:52px}
+.btn.sec{background:#fff;color:var(--brand);border:2px solid var(--line)}
+.btn.ok{background:var(--ok);color:#fff} .btn.bad{background:var(--bad);color:#fff}
+.btn.big{width:100%;font-size:20px;padding:18px}
+.btn.sm{min-height:40px;padding:8px 12px;font-size:15px}
+.list{display:flex;flex-direction:column;gap:10px}
+.row{background:var(--card);border-radius:14px;padding:14px 16px;box-shadow:0 1px 2px #0001;display:flex;align-items:center;gap:12px}
+.row .grow{flex:1;min-width:0}
+.row .ti{font-weight:700}
+.row .su{font-size:14px;color:var(--mute)}
+.grid-btns{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.pbtn{border:0;background:var(--card);border-radius:14px;padding:18px 14px;font-size:18px;font-weight:700;text-align:left;box-shadow:0 1px 2px #0002;min-height:76px;cursor:pointer}
+.pbtn small{display:block;font-weight:500;font-size:13px;color:var(--mute);margin-top:4px}
+h2{font-size:19px;margin:22px 0 10px}
+.muted{color:var(--mute)}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{border:2px solid var(--line);background:#fff;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer;min-height:50px}
+.seg button.on{border-color:var(--brand);background:var(--brand);color:#fff}
+.field{margin:12px 0}
+.field label{display:block;font-size:14px;font-weight:600;color:var(--mute);margin-bottom:5px}
+.field input,.field select,.field textarea{width:100%;padding:13px;border:2px solid var(--line);border-radius:12px;background:#fff}
+.field textarea{min-height:90px}
+.stepper{display:flex;align-items:center;gap:10px}
+.stepper button{width:56px;height:56px;border-radius:14px;border:2px solid var(--line);background:#fff;font-size:26px;font-weight:700}
+.stepper input{width:110px;text-align:center;font-size:22px;font-weight:700}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.chk{display:flex;align-items:center;gap:10px;background:#fff;border:2px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;font-weight:600}
+.chk.no{border-color:var(--bad);background:var(--badbg);color:var(--bad)}
+.chk .box{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:var(--okbg);color:var(--ok);font-weight:800}
+.chk.no .box{background:var(--bad);color:#fff}
+.fridges{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.fr{border:0;text-align:left;background:var(--card);border-radius:14px;padding:14px;box-shadow:0 1px 2px #0002;border-left:8px solid #ccc;cursor:pointer}
+.fr.ok{border-left-color:var(--ok)} .fr.warn{border-left-color:#e8b74a} .fr.bad{border-left-color:var(--bad)} .fr.none{border-left-color:#bbb}
+.fr .n{font-size:13px;color:var(--mute)} .fr .nm{font-weight:700} .fr .v{font-size:28px;font-weight:800;margin-top:6px}
+.modal-bg{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;justify-content:center;z-index:50}
+.modal{background:var(--bg);width:100%;max-width:720px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px}
+@media(min-width:760px){.modal-bg{align-items:center}.modal{border-radius:20px}}
+.modal h3{margin:0 0 10px;font-size:21px}
+.mfoot{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.mfoot .btn{flex:1}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:320px;margin:10px auto}
+.pad button{height:68px;border-radius:16px;border:0;background:#fff;font-size:26px;font-weight:700;box-shadow:0 1px 2px #0002}
+.pindots{text-align:center;font-size:34px;letter-spacing:10px;height:46px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#222;color:#fff;padding:12px 18px;border-radius:12px;z-index:99;font-weight:600;max-width:90vw}
+.toast.err{background:var(--bad)}
+table.t{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;font-size:15px}
+table.t th,table.t td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+table.t th{background:#efe9df;font-size:13px}
+table.allerg td,table.allerg th{text-align:center;padding:6px 4px}
+table.allerg td:first-child,table.allerg th:first-child{text-align:left}
+.tabs{display:flex;gap:8px;overflow:auto;padding-bottom:6px;margin-bottom:10px}
+.tabs button{white-space:nowrap;border:2px solid var(--line);background:#fff;border-radius:999px;padding:9px 14px;font-weight:700}
+.tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.hint{background:#fff;border:2px dashed var(--line);border-radius:14px;padding:18px;color:var(--mute)}
+.label-prev{width:57mm;height:40mm;background:#fff;border:1px solid #999;margin:10px auto;padding:2mm 2.5mm;font-size:9pt;line-height:1.2;color:#000}
+.lbl .h{display:flex;justify-content:space-between;font-weight:800;font-size:8pt;border-bottom:1px solid #000;padding-bottom:1mm;margin-bottom:1mm}
+.lbl .nm{font-size:12pt;font-weight:800;line-height:1.1;max-height:2.3em;overflow:hidden}
+.lbl .ex{font-size:12pt;font-weight:800;margin-top:1mm}
+.lbl .sm{font-size:7pt}
+#print-area{display:none}
+@media print{
+  body.pl > *:not(#print-area){display:none!important}
+  body.pl #print-area{display:block}
+  body.pl #print-area .label-prev{border:0;margin:0;page-break-after:always}
+  body.pd .noprint,body.pd header.top button{display:none!important}
+  body.pd #app{padding:0;max-width:none}
+  body{background:#fff}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="print-area"></div>
+<script>
+// ====== CONFIGURAZIONE ======
+const SUPABASE_URL = "https://cbpnoaxlzlhmbgmwvkcg.supabase.co";
+const SUPABASE_KEY = "sb_publishable_1_y2r-vWA9EAgZ3oLpRMCA_zaOe9pS4";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const ALLERGENI = ["Glutine","Crostacei","Uova","Pesce","Arachidi","Soia","Latte","Frutta a guscio","Sedano","Senape","Sesamo","Solfiti","Lupini","Molluschi"];
+const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", scongelato:"Scongelato", abbattuto:"Abbattuto"};
+const MERCI = {deperibile:{l:"Deperibili",max:7},pesce:{l:"Pesce",max:5},surgelato:{l:"Surgelati",max:-18},secco:{l:"Secco / ambiente",max:null}};
+const CONTROLLI_RIC = ["Merce corrispondente all'ordine","Etichette presenti e leggibili","Scadenze valide","Aspetto, colore e odore normali","Imballi integri, nessun segno di infestanti","Mezzo e trasportatore puliti"];
+
+const S = {op:null, ops:[], cache:{}};
+const $ = s => document.querySelector(s);
+const app = $("#app");
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtT = d => new Date(d).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"});
+const fmtD = d => new Date(d).toLocaleDateString("it-IT",{day:"2-digit",month:"2-digit",year:"numeric"});
+const fmtDT = d => fmtD(d)+" "+fmtT(d);
+const fmtDay = d => new Date(d).toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"});
+const startDay = (d=new Date()) => {const x=new Date(d); x.setHours(0,0,0,0); return x;};
+const endDay = (d=new Date()) => {const x=new Date(d); x.setHours(23,59,59,999); return x;};
+const isoDate = d => {const x=new Date(d); return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0");};
+const ago = d => {const m=Math.round((Date.now()-new Date(d))/60000); if(m<1)return"ora"; if(m<60)return m+" min fa"; const h=Math.round(m/60); if(h<48)return h+" h fa"; return Math.round(h/24)+" gg fa";};
+
+function toast(msg, err){const t=document.createElement("div"); t.className="toast"+(err?" err":""); t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(), err?4500:2200);}
+async function q(p){const {data,error}=await p; if(error){console.error(error); toast("Errore: "+error.message,true); throw error;} return data;}
+
+// ====== MODALE ======
+function modal(html){closeModal(); const bg=document.createElement("div"); bg.className="modal-bg"; bg.id="mbg";
+  bg.innerHTML=`<div class="modal">${html}</div>`; bg.addEventListener("click",e=>{if(e.target===bg)closeModal();}); document.body.appendChild(bg); return bg.querySelector(".modal");}
+function closeModal(){$("#mbg")?.remove();}
+
+// ====== STAMPA ======
+function printWith(cls, pageCss){$("#pagestyle").textContent=pageCss; document.body.classList.add(cls);
+  setTimeout(()=>{window.print(); setTimeout(()=>{document.body.classList.remove(cls); $("#pagestyle").textContent="";},300);},50);}
+function labelHTML(p){
+  const opn = S.ops.find(o=>o.id===p.operatore_id)?.nome || "";
+  return `<div class="label-prev lbl"><div class="h"><span>BIRRERIA CASSINA</span><span>HACCP</span></div>
+  <div class="nm">${esc(p.nome)}</div>
+  <div class="sm">${esc(TIPI_PROD[p.tipo]||"")}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · Lotto: ${esc(p.lotti)}`:""}</div>
+  <div class="sm">Prep.: ${fmtDT(p.prodotta_il)} · ${esc(opn)}</div>
+  <div class="ex">Usare entro: ${fmtD(p.scade_il)} ${fmtT(p.scade_il)}</div>
+  <div class="sm">${p.allergeni?.length?"Allergeni: "+esc(p.allergeni.join(", ")):"Allergeni: nessuno dichiarato"}${p.tipo==="scongelato"?" · NON RICONGELARE":""}</div></div>`;
+}
+function printLabel(p, copie=1){ $("#print-area").innerHTML = Array(Math.max(1,copie)).fill(labelHTML(p)).join("");
+  printWith("pl","@page{size:57mm 40mm;margin:0}"); }
+function printDoc(){printWith("pd","@page{size:A4;margin:12mm}");}
+
+// ====== ACCESSO ======
+async function boot(){
+  const {data:{session}} = await sb.auth.getSession();
+  if(!session) return viewLogin();
+  S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome"));
+  const saved = JSON.parse(localStorage.getItem("gc_op")||"null");
+  S.op = saved && S.ops.find(o=>o.id===saved.id) || null;
+  if(!S.op) return viewOperatore();
+  route();
+}
+function viewLogin(){
+  app.innerHTML=`<header class="top"><h1>Gestionale Cassina</h1></header>
+  <div class="row" style="display:block;max-width:440px;margin:30px auto">
+  <p class="muted">Accesso del dispositivo (si fa una volta sola).</p>
+  <div class="field"><label>Email</label><input id="em" type="email" autocomplete="username"></div>
+  <div class="field"><label>Password</label><input id="pw" type="password" autocomplete="current-password"></div>
+  <button class="btn big" id="go">Entra</button></div>`;
+  $("#go").onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$("#em").value.trim(),password:$("#pw").value});
+    if(error) return toast("Accesso non riuscito: "+error.message,true); boot();};
+}
+function viewOperatore(){
+  app.innerHTML=`<header class="top"><h1>Chi sei?</h1></header>
+  <div class="grid-btns">${S.ops.map(o=>`<button class="pbtn" data-id="${o.id}">${esc(o.nome)}<small>${esc(o.ruolo)}</small></button>`).join("")}</div>
+  ${S.ops.length?"":`<div class="hint">Nessun operatore. Accedi al pannello per crearne.</div>`}`;
+  app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>{const o=S.ops.find(x=>x.id===b.dataset.id);
+    askPin(o, ok=>{ if(!ok) return; S.op=o; localStorage.setItem("gc_op",JSON.stringify({id:o.id})); location.hash="#home"; route(); });});
+}
+function askPin(o, cb){
+  let pin=""; const m=modal(`<h3>PIN di ${esc(o.nome)}</h3><div class="pindots" id="pd"></div>
+  <div class="pad">${[1,2,3,4,5,6,7,8,9,"←",0,"OK"].map(k=>`<button data-k="${k}">${k}</button>`).join("")}</div>
+  <div class="mfoot"><button class="btn sec" id="pc">Annulla</button></div>`);
+  const upd=()=>m.querySelector("#pd").textContent="•".repeat(pin.length)||" ";
+  upd();
+  m.querySelectorAll(".pad button").forEach(b=>b.onclick=()=>{const k=b.dataset.k;
+    if(k==="←") pin=pin.slice(0,-1); else if(k==="OK"){ if(pin===String(o.pin)){closeModal(); cb(true);} else {toast("PIN errato",true); pin="";} }
+    else if(pin.length<8) pin+=k; upd();});
+  m.querySelector("#pc").onclick=()=>{closeModal(); cb(false);};
+}
+function header(title, back="#home"){
+  return `<header class="top">${back?`<button class="back" onclick="location.hash='${back}'">‹ Indietro</button>`:""}
+  <h1>${esc(title)}</h1><span class="op">${esc(S.op?.nome||"")}</span></header>`;
+}
+
+// ====== DATI COMUNI ======
+async function fridgeStatus(){
+  const app_ = await q(sb.from("apparecchi").select("*").eq("attivo",true).order("numero"));
+  const since = new Date(Date.now()-3*864e5).toISOString();
+  const lett = await q(sb.from("letture").select("apparecchio_id,valore,created_at").gte("created_at",since).order("created_at",{ascending:false}).limit(2000));
+  const last={}; lett.forEach(l=>{ if(!last[l.apparecchio_id]) last[l.apparecchio_id]=l; });
+  return app_.map(a=>({...a, last:last[a.id]||null, lv: last[a.id]? level(a,last[a.id].valore):"none"}));
+}
+function level(a, v){
+  v=Number(v);
+  if(a.tipo==="congelatore"){ if(v<=a.limite) return "ok"; if(v<=-10) return "warn"; return "bad"; }
+  if(a.tipo==="bevande"){ return v<=a.limite ? "ok" : "warn"; }
+  const d=v-a.limite; if(d<=0) return "ok"; if(d<=3) return "warn"; return "bad";
+}
+function livelloNome(a,v){
+  v=Number(v);
+  if(a.tipo==="congelatore"){ if(v<=a.limite) return "Normale"; if(v<=-10) return "Attenzione"; if(v<=4) return "Allarme"; return "Grave pericolo"; }
+  if(a.tipo==="bevande") return v<=a.limite?"Normale":"Attenzione";
+  const d=v-a.limite; if(d<=0) return "Normale"; if(d<=3) return "Attenzione"; if(d<=10) return "Allarme"; return "Grave pericolo";
+}
+function istruzioni(a, liv){
+  if(liv==="Attenzione") return "Controlla che la porta sia chiusa e il termostato. Rimisura tra 30 minuti.";
+  if(a.tipo==="congelatore"){
+    if(liv==="Allarme") return "Gelati: eliminare. Altri prodotti: spostare subito in un altro congelatore e avvisare il responsabile, che decide se usarli in giornata (cotti) o eliminarli.";
+    if(liv==="Grave pericolo") return "Prodotti scongelati: eliminare. Non ricongelare nulla. Avvisare il responsabile.";
+  } else {
+    if(liv==="Allarme") return "Latticini, semilavorati e prodotti finiti: eliminare. Carne cruda e uova: usare solo in giornata e cotti. Frutta, verdura, salumi e formaggi stagionati: spostare in un altro frigo.";
+    if(liv==="Grave pericolo") return "Eliminare tutti i prodotti deperibili. Avvisare il responsabile e chiamare l'assistenza.";
+  }
+  return "";
+}
+async function apriNC(origine, descrizione, extra={}){
+  await q(sb.from("non_conformita").insert({origine, descrizione, aperta_da:S.op?.id, ...extra}));
+}
+
+// ====== ROUTER ======
+async function route(){
+  closeModal();
+  if(!S.op) return viewOperatore();
+  const [v, sub] = (location.hash.slice(1)||"home").split("/");
+  const views = {home:viewHome, produzione:()=>viewProduzione("cucina"), panini:()=>viewProduzione("panini"), ricevimento:viewRicevimento,
+    frigo:viewFrigo, pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
+  try{ await (views[v]||viewHome)(); window.scrollTo(0,0);} catch(e){ console.error(e); }
+}
+window.addEventListener("hashchange", route);
+
+// ====== HOME ======
+async function viewHome(){
+  app.innerHTML = `<header class="top"><h1>Gestionale Cassina</h1><span class="op">${esc(S.op.nome)}</span>
+  <button class="back" id="cambia">Cambia</button></header><div id="ban"></div><div class="muted" style="margin:0 2px 12px;text-transform:capitalize">${fmtDay(new Date())}</div>
+  <div class="tiles" id="tiles"></div>
+  <div style="margin-top:16px"><button class="btn sec big" onclick="location.hash='#altro'">Altro ›</button></div>`;
+  $("#cambia").onclick=()=>{localStorage.removeItem("gc_op"); S.op=null; viewOperatore();};
+  const [fr, nc, prodOggi, scad, pul] = await Promise.all([
+    fridgeStatus(),
+    q(sb.from("non_conformita").select("id").neq("stato","chiusa")),
+    q(sb.from("produzioni").select("id,reparto,stato,scade_il,prodotta_il").or(`prodotta_il.gte.${startDay().toISOString()},and(stato.eq.attivo,scade_il.lte.${endDay().toISOString()})`)),
+    q(sb.from("scadenze").select("*").eq("attivo",true)),
+    puliziePending()
+  ]);
+  const frBad = fr.filter(f=>f.lv==="bad"), frWarn=fr.filter(f=>f.lv==="warn"), frNone=fr.filter(f=>f.lv==="none" && f.tipo!=="bevande");
+  const inScad = prodOggi.filter(p=>p.stato==="attivo" && new Date(p.scade_il)<=endDay());
+  const cuc = prodOggi.filter(p=>p.reparto==="cucina" && new Date(p.prodotta_il)>=startDay()).length;
+  const pan = prodOggi.filter(p=>p.reparto==="panini" && new Date(p.prodotta_il)>=startDay()).length;
+  const scadute = scad.filter(s=>stScad(s)==="bad").length;
+  const msgs=[];
+  if(frBad.length) msgs.push(`<div class="banner bad">⚠ Frigo in allarme: ${frBad.map(f=>"n."+f.numero).join(", ")} — <a href="#frigo">apri</a></div>`);
+  if(inScad.length) msgs.push(`<div class="banner warn">${inScad.length} preparazioni scadono oggi o sono scadute — <a href="#produzione">controlla</a></div>`);
+  if(nc.length) msgs.push(`<div class="banner warn">${nc.length} non conformità aperte — <a href="#altro/nc">apri</a></div>`);
+  if(scadute) msgs.push(`<div class="banner warn">${scadute} scadenze superate (manutenzioni, analisi…) — <a href="#altro/scadenze">apri</a></div>`);
+  if(!msgs.length) msgs.push(`<div class="banner ok">Tutto in ordine.</div>`);
+  $("#ban").innerHTML=msgs.join("");
+  const tiles=[
+    {h:"#produzione",ic:"🍲",t:"Produzione cucina",s:`${cuc} etichette oggi`},
+    {h:"#panini",ic:"🥪",t:"Panini",s:`${pan} registrati oggi`},
+    {h:"#ricevimento",ic:"📦",t:"Ricevimento merci",s:"Controllo consegne"},
+    {h:"#frigo",ic:"🌡️",t:"Frigo",s: frBad.length?`${frBad.length} in allarme`: frWarn.length?`${frWarn.length} da controllare`: frNone.length?`${frNone.length} senza lettura recente`:"Tutti a posto", cls: frBad.length?"alert":frWarn.length?"att":""},
+    {h:"#pulizie",ic:"🧽",t:"Pulizie di oggi",s: pul.todo?`${pul.todo} da fare`:"Tutte fatte", cls: pul.todo?"":""},
+    {h:"#segnala",ic:"🚨",t:"Segnala un problema",s:"Guasti, infestanti, prodotti"}
+  ];
+  $("#tiles").innerHTML=tiles.map(t=>`<button class="tile ${t.cls||""}" onclick="location.hash='${t.h}'"><span class="ic">${t.ic}</span><span><div class="t">${t.t}</div><div class="s">${t.s}</div></span></button>`).join("");
+}
+
+// ====== PRODUZIONE / PANINI ======
+async function viewProduzione(reparto){
+  const titolo = reparto==="cucina"?"Produzione cucina":"Panini";
+  app.innerHTML = header(titolo)+`<div id="c"></div>`;
+  const [preps, oggi] = await Promise.all([
+    q(sb.from("preparazioni").select("*").eq("reparto",reparto).eq("attivo",true).order("ordine").order("nome")),
+    q(sb.from("produzioni").select("*").eq("reparto",reparto).or(`prodotta_il.gte.${startDay().toISOString()},stato.eq.attivo`).order("prodotta_il",{ascending:false}).limit(300))
+  ]);
+  const attive = oggi.filter(p=>p.stato==="attivo");
+  const scaduteOra = attive.filter(p=>new Date(p.scade_il)<new Date());
+  $("#c").innerHTML = `
+  ${scaduteOra.length?`<div class="banner bad">${scaduteOra.length} preparazioni scadute da eliminare (in fondo alla lista)</div>`:""}
+  <h2>${reparto==="cucina"?"Cosa hai preparato?":"Quali panini hai preparato?"}</h2>
+  ${preps.length?`<div class="grid-btns">${preps.map(p=>`<button class="pbtn" data-id="${p.id}">${esc(p.nome)}<small>${durTxt(p.durata_ore)}${p.durata_sottovuoto_ore?` · sottovuoto ${durTxt(p.durata_sottovuoto_ore)}`:""}</small></button>`).join("")}</div>`
+   :`<div class="hint">Nessuna voce. Il responsabile le aggiunge dal pannello operativo.</div>`}
+  <h2>In frigo (attive)</h2>
+  <div class="list">${attive.length? attive.sort((a,b)=>new Date(a.scade_il)-new Date(b.scade_il)).map(rowProd).join("") : `<div class="muted">Nessuna preparazione attiva.</div>`}</div>
+  <h2>Chiuse oggi</h2>
+  <div class="list">${oggi.filter(p=>p.stato!=="attivo").map(rowProd).join("")||`<div class="muted">—</div>`}</div>`;
+  app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>nuovaProd(preps.find(p=>p.id===b.dataset.id), reparto));
+  app.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>azioneProd(b.dataset.act, oggi.find(p=>p.id===b.dataset.id), reparto));
+}
+const durTxt = h => h>=48 && h%24===0 ? (h/24)+" gg" : h+" h";
+function rowProd(p){
+  const sc=new Date(p.scade_il), now=new Date();
+  const st = p.stato!=="attivo" ? `<span class="chip">${p.stato}</span>` : sc<now ? `<span class="chip bad">SCADUTO</span>` : sc<=endDay()? `<span class="chip warn">scade oggi ${fmtT(sc)}</span>` : `<span class="chip ok">fino al ${fmtD(sc)}</span>`;
+  const opn = S.ops.find(o=>o.id===p.operatore_id)?.nome||"";
+  return `<div class="row"><div class="grow"><div class="ti">${esc(p.nome)} ${st}</div>
+  <div class="su">${fmtDT(p.prodotta_il)} · ${esc(TIPI_PROD[p.tipo])}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · lotto ${esc(p.lotti)}`:""} · ${esc(opn)}</div></div>
+  ${p.stato==="attivo"?`<button class="btn sm sec" data-act="stampa" data-id="${p.id}">🖨</button><button class="btn sm sec" data-act="consumato" data-id="${p.id}">Finito</button><button class="btn sm bad" data-act="eliminato" data-id="${p.id}">Buttato</button>`:""}</div>`;
+}
+async function azioneProd(act, p, reparto){
+  if(act==="stampa") return printLabel(p);
+  await q(sb.from("produzioni").update({stato:act, chiusa_il:new Date().toISOString()}).eq("id",p.id));
+  toast(act==="consumato"?"Segnato come finito":"Segnato come buttato"); viewProduzione(reparto);
+}
+function nuovaProd(prep, reparto){
+  const tipi = ["fresco"]; if(prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina") tipi.push("scongelato","abbattuto");
+  const unita = reparto==="panini" ? ["pz"] : ["porz.","kg","vaschette","pz"];
+  let tipo="fresco", qta = reparto==="panini"?1:"", un=unita[0], copie=1;
+  const m = modal(`<h3>${esc(prep.nome)}</h3>
+  <div class="field"><label>Tipo</label><div class="seg" id="tp">${tipi.map(t=>`<button data-v="${t}" class="${t===tipo?"on":""}">${TIPI_PROD[t]}</button>`).join("")}</div></div>
+  <div class="field"><label>Quantità</label><div class="stepper"><button id="mn">−</button><input id="qt" inputmode="decimal" value="${qta}"><button id="pl">+</button>
+  <select id="un" style="width:auto;padding:12px;border:2px solid var(--line);border-radius:12px">${unita.map(u=>`<option>${u}</option>`).join("")}</select></div></div>
+  <div class="field"><label>Lotti materie prime (facoltativo)</label><input id="lt" placeholder="es. L2311 carne, L45 passata"></div>
+  <div class="field"><label>Etichette da stampare</label><div class="stepper"><button id="cm">−</button><input id="cp" value="1" inputmode="numeric"><button id="cpp">+</button></div></div>
+  <div id="prev"></div>
+  <div class="mfoot"><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva e stampa</button></div>`);
+  const draft = ()=>{ const h = tipo==="sottovuoto"?prep.durata_sottovuoto_ore : tipo==="scongelato"? Math.min(prep.durata_ore,24) : prep.durata_ore;
+    const now=new Date(); return {nome:prep.nome, reparto, preparazione_id:prep.id, tipo, quantita: m.querySelector("#qt").value? Number(String(m.querySelector("#qt").value).replace(",",".")):null,
+      unita:m.querySelector("#un").value, lotti:m.querySelector("#lt").value.trim()||null, allergeni:prep.allergeni||[], prodotta_il:now.toISOString(),
+      scade_il:new Date(now.getTime()+h*3600e3).toISOString(), operatore_id:S.op.id}; };
+  const prev = ()=>{ m.querySelector("#prev").innerHTML = labelHTML(draft()); };
+  m.querySelectorAll("#tp button").forEach(b=>b.onclick=()=>{tipo=b.dataset.v; m.querySelectorAll("#tp button").forEach(x=>x.classList.toggle("on",x===b)); prev();});
+  const step=(id,d,min)=>{const i=m.querySelector(id); const v=Math.max(min,(Number(String(i.value).replace(",","."))||0)+d); i.value=v; prev();};
+  m.querySelector("#mn").onclick=()=>step("#qt",-1,0); m.querySelector("#pl").onclick=()=>step("#qt",1,0);
+  m.querySelector("#cm").onclick=()=>step("#cp",-1,1); m.querySelector("#cpp").onclick=()=>step("#cp",1,1);
+  ["#qt","#un","#lt"].forEach(s=>m.querySelector(s).oninput=prev);
+  prev();
+  m.querySelector("#x").onclick=closeModal;
+  m.querySelector("#sv").onclick=async()=>{ const d=draft(); const [row]=await q(sb.from("produzioni").insert(d).select());
+    closeModal(); toast("Registrato"); const n=Number(m.querySelector("#cp").value)||1; if(n>0) printLabel(row,n); viewProduzione(reparto); };
+}
+
+// ====== RICEVIMENTO ======
+async function viewRicevimento(){
+  const forn = await q(sb.from("fornitori").select("*").eq("stato","approvato").order("ragione_sociale"));
+  let merce="deperibile"; const ctr={}; CONTROLLI_RIC.forEach(c=>ctr[c]=true);
+  app.innerHTML = header("Ricevimento merci")+`
+  <div class="field"><label>Fornitore</label><select id="fo"><option value="">— scegli —</option>${forn.map(f=>`<option value="${f.id}">${esc(f.ragione_sociale)}</option>`).join("")}</select>
+  ${forn.length?"":`<div class="muted" style="margin-top:6px">Nessun fornitore approvato: si aggiungono dal pannello.</div>`}</div>
+  <div class="field"><label>Tipo di merce</label><div class="seg" id="mr">${Object.entries(MERCI).map(([k,v])=>`<button data-v="${k}" class="${k===merce?"on":""}">${v.l}</button>`).join("")}</div></div>
+  <div class="field" id="tf"><label>Temperatura misurata (°C)</label><input id="te" inputmode="decimal" placeholder="es. 3.5"><div id="tst" style="margin-top:6px"></div></div>
+  <div class="field"><label>N. DDT / fattura</label><input id="dd"></div>
+  <div class="field"><label>Prodotti</label><input id="pr" placeholder="es. carne macinata, mozzarella"></div>
+  <div class="field"><label>Lotti (se non sono sul DDT)</label><input id="lo"></div>
+  <div class="field"><label>Controlli — tocca se qualcosa NON va</label><div class="checks" id="ck">${CONTROLLI_RIC.map((c,i)=>`<div class="chk" data-i="${i}"><span class="box">✓</span>${esc(c)}</div>`).join("")}</div></div>
+  <div class="field"><label>Note</label><input id="no"></div>
+  <div id="esito" style="margin:10px 0"></div>
+  <div class="mfoot"><button class="btn bad" id="rs">Respingi</button><button class="btn ok" id="ac">Accetta</button></div>`;
+  const tempOk = ()=>{ const v=$("#te").value; const mx=MERCI[merce].max; if(mx===null||v==="") return null; return Number(v.replace(",","."))<=mx; };
+  const refresh = ()=>{ const mx=MERCI[merce].max; $("#tf").style.display = mx===null?"none":"block";
+    const t=tempOk(); $("#tst").innerHTML = t===null? (mx===null?"":`<span class="muted">Limite: ≤ ${mx} °C</span>`) : t? `<span class="chip ok">OK (≤ ${mx} °C)</span>` : `<span class="chip bad">Fuori limite (> ${mx} °C)</span>`;
+    const bad = t===false || Object.values(ctr).includes(false);
+    $("#esito").innerHTML = bad? `<div class="banner bad">Qualcosa non va: la merce andrebbe respinta.</div>` : ""; };
+  app.querySelectorAll("#mr button").forEach(b=>b.onclick=()=>{merce=b.dataset.v; app.querySelectorAll("#mr button").forEach(x=>x.classList.toggle("on",x===b)); refresh();});
+  app.querySelectorAll(".chk").forEach(c=>c.onclick=()=>{const k=CONTROLLI_RIC[c.dataset.i]; ctr[k]=!ctr[k]; c.classList.toggle("no",!ctr[k]); c.querySelector(".box").textContent=ctr[k]?"✓":"✗"; refresh();});
+  $("#te").oninput=refresh; refresh();
+  const save = async esito=>{
+    if(!$("#fo").value) return toast("Scegli il fornitore",true);
+    if(MERCI[merce].max!==null && $("#te").value==="") return toast("Inserisci la temperatura",true);
+    const rec={fornitore_id:$("#fo").value, tipo_merce:merce, temperatura: $("#te").value? Number($("#te").value.replace(",",".")):null, ddt:$("#dd").value||null,
+      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id};
+    await q(sb.from("ricevimenti").insert(rec));
+    if(esito==="respinto"){ const f=forn.find(x=>x.id===rec.fornitore_id);
+      const motivi=[...Object.entries(ctr).filter(([k,v])=>!v).map(([k])=>k), tempOk()===false?`temperatura ${rec.temperatura} °C`:null].filter(Boolean);
+      await apriNC("Ricevimento merci", `Merce respinta da ${f?.ragione_sociale||"fornitore"} (DDT ${rec.ddt||"-"}): ${motivi.join("; ")||rec.note||"vedi note"}. Se resta in locale: area "PRODOTTI NON CONFORMI".`); }
+    toast(esito==="accettato"?"Merce accettata":"Merce respinta: aperta non conformità"); location.hash="#home"; };
+  $("#ac").onclick=()=>save("accettato"); $("#rs").onclick=()=>save("respinto");
+}
+
+// ====== FRIGO ======
+async function viewFrigo(){
+  app.innerHTML = header("Frigo e congelatori")+`<div class="muted" style="margin-bottom:10px">Le sonde non sono ancora collegate: tocca un apparecchio per inserire la temperatura letta.</div><div id="c"></div>`;
+  const fr = await fridgeStatus();
+  const zone=[...new Set(fr.map(f=>f.zona))];
+  $("#c").innerHTML = zone.map(z=>`<h2>${esc(z)}</h2><div class="fridges">${fr.filter(f=>f.zona===z).map(f=>`
+    <button class="fr ${f.lv}" data-id="${f.id}"><div class="n">n. ${f.numero} · limite ${f.tipo==="congelatore"?"≤ ":"≤ "}${f.limite} °C${f.tipo==="bevande"?" · bevande":""}</div>
+    <div class="nm">${esc(f.nome)}</div><div class="v">${f.last? Number(f.last.valore).toFixed(1)+" °C":"—"}</div>
+    <div class="n">${f.last? ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore):"nessuna lettura"}</div></button>`).join("")}</div>`).join("");
+  app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>lettura(fr.find(f=>f.id===b.dataset.id)));
+}
+function lettura(a){
+  let v = a.last? String(a.last.valore) : (a.tipo==="congelatore"?"-":"");
+  const m = modal(`<h3>n. ${a.numero} · ${esc(a.nome)}</h3><div class="muted">Limite ≤ ${a.limite} °C</div>
+  <div class="pindots" id="vv" style="letter-spacing:2px"></div>
+  <div class="pad">${[1,2,3,4,5,6,7,8,9,"−",0,","].map(k=>`<button data-k="${k}">${k}</button>`).join("")}</div>
+  <div class="mfoot"><button class="btn sec" id="cl">Cancella</button><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva</button></div>`);
+  const upd=()=>m.querySelector("#vv").textContent=(v||"…")+" °C";
+  upd();
+  m.querySelectorAll(".pad button").forEach(b=>b.onclick=()=>{const k=b.dataset.k; if(k==="−") v = v.startsWith("-")? v.slice(1): "-"+v; else if(k===","){ if(!v.includes(".")) v+=(v===""||v==="-"?"0":"")+"."; } else v+=k; upd();});
+  m.querySelector("#cl").onclick=()=>{v=""; upd();};
+  m.querySelector("#x").onclick=closeModal;
+  m.querySelector("#sv").onclick=async()=>{ const n=Number(v); if(v===""||v==="-"||isNaN(n)) return toast("Valore non valido",true);
+    await q(sb.from("letture").insert({apparecchio_id:a.id, valore:n, operatore_id:S.op.id}));
+    const liv=livelloNome(a,n); closeModal();
+    if(liv==="Allarme"||liv==="Grave pericolo"){
+      const aperte = await q(sb.from("non_conformita").select("id").eq("apparecchio_id",a.id).neq("stato","chiusa"));
+      if(!aperte.length) await apriNC("Temperatura", `${a.nome} (n. ${a.numero}) a ${n} °C — livello ${liv}.`, {apparecchio_id:a.id});
+    }
+    if(liv!=="Normale") modal(`<h3 class="${liv==="Attenzione"?"warn":"bad"}">${liv}: ${esc(a.nome)} a ${n} °C</h3><p style="font-size:19px">${esc(istruzioni(a,liv))}</p>
+      ${liv!=="Attenzione"?`<p class="muted">Non conformità aperta: il responsabile la vede in “Altro”.</p>`:""}<div class="mfoot"><button class="btn" onclick="closeModal()">Ho capito</button></div>`);
+    else toast("Registrato");
+    viewFrigo(); };
+}
+
+// ====== PULIZIE ======
+async function puliziePending(){
+  const [att, reg] = await Promise.all([
+    q(sb.from("pulizie_attivita").select("*").eq("attivo",true).order("ordine")),
+    q(sb.from("pulizie_registro").select("*").gte("created_at", new Date(Date.now()-32*864e5).toISOString()).order("created_at",{ascending:false}))
+  ]);
+  const last={}; reg.forEach(r=>{ if(!last[r.attivita_id]) last[r.attivita_id]=r; });
+  const giorni={giornaliera:1, settimanale:7, mensile:30};
+  const items = att.map(a=>{ const l=last[a.id]; const fattaOggi = l && new Date(l.created_at)>=startDay();
+    const dovuta = !l || (a.frequenza==="giornaliera" ? !fattaOggi : (Date.now()-new Date(l.created_at))/864e5 >= giorni[a.frequenza]);
+    return {...a, last:l, fattaOggi, dovuta}; });
+  return {items, todo: items.filter(i=>i.dovuta).length};
+}
+async function viewPulizie(){
+  app.innerHTML = header("Pulizie di oggi")+`<div id="c"></div>`;
+  const {items} = await puliziePending();
+  const vis = items.filter(i=>i.dovuta||i.fattaOggi);
+  const aree=[...new Set(vis.map(i=>i.area))];
+  $("#c").innerHTML = vis.length? aree.map(z=>`<h2>${esc(z)}</h2><div class="list">${vis.filter(i=>i.area===z).map(i=>`
+    <div class="row"><div class="grow"><div class="ti">${esc(i.descrizione)}</div>
+    <div class="su">${esc(i.frequenza)}${i.prodotto?` · ${esc(i.prodotto)}`:""}${i.dosaggio?` (${esc(i.dosaggio)})`:""}${i.metodo?` · ${esc(i.metodo)}`:""}</div></div>
+    ${i.fattaOggi? `<span class="chip ok">✓ ${fmtT(i.last.created_at)} ${esc(S.ops.find(o=>o.id===i.last.operatore_id)?.nome||"")}</span>` : `<button class="btn ok sm" data-id="${i.id}">Fatto</button>`}</div>`).join("")}</div>`).join("")
+    : `<div class="hint">Nessuna pulizia prevista oggi.</div>`;
+  app.querySelectorAll("[data-id]").forEach(b=>b.onclick=async()=>{ await q(sb.from("pulizie_registro").insert({attivita_id:b.dataset.id, operatore_id:S.op.id})); toast("Fatto"); viewPulizie(); });
+}
+
+// ====== SEGNALA ======
+function viewSegnala(){
+  const tipi=["Guasto attrezzatura","Infestanti (tracce, insetti, roditori)","Prodotto non conforme","Pulizia non fatta","Reclamo cliente","Altro"];
+  let tipo=null;
+  app.innerHTML = header("Segnala un problema")+`
+  <div class="field"><label>Cosa succede?</label><div class="seg" id="tp">${tipi.map(t=>`<button data-v="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>
+  <div class="field"><label>Descrivi in breve</label><textarea id="ds" placeholder="es. il forno non scalda, trovati escrementi in magazzino…"></textarea></div>
+  <div id="hint"></div>
+  <button class="btn big" id="sv">Invia segnalazione</button>`;
+  app.querySelectorAll("#tp button").forEach(b=>b.onclick=()=>{tipo=b.dataset.v; app.querySelectorAll("#tp button").forEach(x=>x.classList.toggle("on",x===b));
+    $("#hint").innerHTML = tipo.startsWith("Guasto")? `<div class="banner warn">Non usare l'attrezzatura finché il responsabile non chiude la segnalazione.</div>`
+      : tipo.startsWith("Infestanti")? `<div class="banner warn">Avvisa subito il responsabile: potrebbe servire fermare la produzione.</div>`
+      : tipo.startsWith("Prodotto")? `<div class="banner warn">Metti il prodotto da parte con il cartello “PRODOTTI NON CONFORMI”.</div>` : ""; });
+  $("#sv").onclick=async()=>{ if(!tipo) return toast("Scegli il tipo di problema",true); const ds=$("#ds").value.trim(); if(!ds) return toast("Scrivi una breve descrizione",true);
+    await apriNC(tipo, ds); toast("Segnalazione inviata"); location.hash="#home"; };
+}
+
+// ====== ALTRO ======
+const ALTRO = [
+  {k:"registro",t:"Registro produzioni",ic:"📋"},{k:"temperature",t:"Storico temperature",ic:"🌡️"},{k:"ricevimenti",t:"Storico ricevimenti",ic:"📦"},
+  {k:"nc",t:"Non conformità",ic:"⚠️"},{k:"scadenze",t:"Manutenzioni, analisi, disinfestazione",ic:"🗓️"},{k:"rintraccia",t:"Rintracciabilità / richiamo lotto",ic:"🔎"},
+  {k:"allergeni",t:"Tabella allergeni",ic:"🌾"},{k:"pulizie",t:"Storico pulizie",ic:"🧽"},{k:"personale",t:"Personale e attestati",ic:"👥"}
+];
+async function viewAltro(sub){
+  if(!sub){
+    app.innerHTML = header("Altro")+`<div class="grid-btns">${ALTRO.map(a=>`<button class="pbtn" onclick="location.hash='#altro/${a.k}'">${a.ic} ${a.t}</button>`).join("")}</div>
+    <h2>Impostazioni</h2><button class="btn sec" onclick="location.hash='#pannello'">Pannello operativo (responsabile)</button>`;
+    return;
+  }
+  const t = ALTRO.find(a=>a.k===sub)?.t || "Altro";
+  app.innerHTML = header(t,"#altro")+`<div id="c"></div>`;
+  const c=$("#c");
+  if(sub==="registro"||sub==="temperature"||sub==="pulizie"){
+    const sel=`<div class="row noprint" style="flex-wrap:wrap"><input type="date" id="dt" value="${isoDate(new Date())}" style="padding:10px;border:2px solid var(--line);border-radius:10px">
+      <button class="btn sm sec" id="pr">🖨 Stampa / PDF</button></div><div id="out" style="margin-top:12px"></div>`;
+    c.innerHTML=sel; $("#pr").onclick=printDoc;
+    const load=async()=>{ const d=new Date($("#dt").value+"T00:00:00"); const a=startDay(d).toISOString(), b=endDay(d).toISOString();
+      if(sub==="registro"){ const r=await q(sb.from("produzioni").select("*").gte("prodotta_il",a).lte("prodotta_il",b).order("prodotta_il"));
+        $("#out").innerHTML = `<h2>Registro produzioni — ${fmtD(d)}</h2>`+tab(["Ora","Reparto","Preparazione","Tipo","Q.tà","Lotti","Scadenza","Operatore","Esito"],
+          r.map(p=>[fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",fmtDT(p.scade_il),opName(p.operatore_id),p.stato]));}
+      if(sub==="temperature"){ const [ap,r]=await Promise.all([q(sb.from("apparecchi").select("*")), q(sb.from("letture").select("*").gte("created_at",a).lte("created_at",b).order("created_at"))]);
+        $("#out").innerHTML = `<h2>Temperature — ${fmtD(d)}</h2>`+tab(["Ora","Apparecchio","°C","Esito","Origine","Operatore"],
+          r.map(l=>{const x=ap.find(z=>z.id===l.apparecchio_id)||{}; return [fmtT(l.created_at),`n.${x.numero} ${x.nome}`,l.valore,x.id?livelloNome(x,l.valore):"",l.origine,opName(l.operatore_id)];}));}
+      if(sub==="pulizie"){ const [at,r]=await Promise.all([q(sb.from("pulizie_attivita").select("*")), q(sb.from("pulizie_registro").select("*").gte("created_at",a).lte("created_at",b).order("created_at"))]);
+        $("#out").innerHTML = `<h2>Pulizie — ${fmtD(d)}</h2>`+tab(["Ora","Area","Attività","Operatore"], r.map(l=>{const x=at.find(z=>z.id===l.attivita_id)||{}; return [fmtT(l.created_at),x.area,x.descrizione,opName(l.operatore_id)];}));}
+    };
+    $("#dt").onchange=load; load(); return;
+  }
+  if(sub==="ricevimenti"){ const [fo,r]=await Promise.all([q(sb.from("fornitori").select("id,ragione_sociale")), q(sb.from("ricevimenti").select("*").order("created_at",{ascending:false}).limit(100))]);
+    c.innerHTML=`<div class="noprint" style="margin-bottom:10px"><button class="btn sm sec" onclick="printDoc()">🖨 Stampa / PDF</button></div>`+tab(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"],
+      r.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l,x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)])); return; }
+  if(sub==="nc"){ const r=await q(sb.from("non_conformita").select("*").order("created_at",{ascending:false}).limit(200));
+    const resp = S.op.ruolo==="responsabile";
+    c.innerHTML = `<div class="list">${r.map(n=>`<div class="row"><div class="grow"><div class="ti">${esc(n.origine)} <span class="chip ${n.stato==="chiusa"?"ok":"bad"}">${n.stato}</span></div>
+      <div>${esc(n.descrizione)}</div><div class="su">${fmtDT(n.created_at)} · ${esc(opName(n.aperta_da))}${n.trattamento?` · Trattamento: ${esc(n.trattamento)}`:""}${n.verifica?` · Verifica: ${esc(n.verifica)}`:""}</div></div>
+      ${resp?`<button class="btn sm sec" data-id="${n.id}">Gestisci</button>`:""}</div>`).join("")||`<div class="muted">Nessuna non conformità.</div>`}</div>
+      ${resp?"":`<p class="muted">Solo il responsabile può gestire e chiudere le non conformità.</p>`}`;
+    c.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>{const n=r.find(x=>x.id===b.dataset.id);
+      const m=modal(`<h3>${esc(n.origine)}</h3><p>${esc(n.descrizione)}</p>
+      <div class="field"><label>2. Trattamento (cosa è stato fatto)</label><textarea id="tr">${esc(n.trattamento||"")}</textarea></div>
+      <div class="field"><label>3. Verifica dei risultati</label><textarea id="ve">${esc(n.verifica||"")}</textarea></div>
+      <div class="field"><label>4. Stato</label><select id="st">${["aperta","in_corso","chiusa"].map(s=>`<option ${s===n.stato?"selected":""}>${s}</option>`).join("")}</select></div>
+      <div class="mfoot"><button class="btn sec" onclick="closeModal()">Annulla</button><button class="btn" id="sv">Salva</button></div>`);
+      m.querySelector("#sv").onclick=async()=>{const st=m.querySelector("#st").value; if(st==="chiusa"&&!m.querySelector("#tr").value.trim()) return toast("Per chiudere scrivi il trattamento",true);
+        await q(sb.from("non_conformita").update({trattamento:m.querySelector("#tr").value||null, verifica:m.querySelector("#ve").value||null, stato:st, chiusa_il: st==="chiusa"?new Date().toISOString():null}).eq("id",n.id));
+        toast("Salvato"); viewAltro("nc");};}); return; }
+  if(sub==="scadenze"){ const r=await q(sb.from("scadenze").select("*").eq("attivo",true).order("categoria"));
+    r.sort((a,b)=>prossima(a)-prossima(b));
+    c.innerHTML=`<div class="list">${r.map(s=>{const st=stScad(s); return `<div class="row"><div class="grow"><div class="ti">${esc(s.descrizione)}</div>
+      <div class="su">${esc(s.categoria)} · ogni ${s.frequenza_giorni} gg · ultima: ${s.ultima_data?fmtD(s.ultima_data):"mai registrata"}</div></div>
+      <span class="chip ${st}">${st==="bad"?"scaduta":st==="warn"?"entro 14 gg":"ok"} · ${s.ultima_data?fmtD(prossima(s)):"da fare"}</span>
+      <button class="btn sm ok" data-id="${s.id}">Fatto</button></div>`;}).join("")}</div>`;
+    c.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>{const s=r.find(x=>x.id===b.dataset.id);
+      const m=modal(`<h3>${esc(s.descrizione)}</h3><div class="field"><label>Data</label><input type="date" id="dt" value="${isoDate(new Date())}"></div>
+      <div class="field"><label>Esito</label><select id="es"><option>Regolare</option><option>Con anomalie</option></select></div>
+      <div class="field"><label>Note (n. rapporto, ditta…)</label><input id="no"></div>
+      <div class="mfoot"><button class="btn sec" onclick="closeModal()">Annulla</button><button class="btn ok" id="sv">Registra</button></div>`);
+      m.querySelector("#sv").onclick=async()=>{const dt=m.querySelector("#dt").value, es=m.querySelector("#es").value, no=m.querySelector("#no").value||null;
+        await q(sb.from("scadenze_registro").insert({scadenza_id:s.id,data:dt,esito:es,note:no,operatore_id:S.op.id}));
+        await q(sb.from("scadenze").update({ultima_data:dt}).eq("id",s.id));
+        if(es==="Con anomalie") await apriNC(s.categoria==="infestanti"?"Infestanti":s.categoria==="analisi"?"Analisi":"Manutenzione", `${s.descrizione}: esito con anomalie. ${no||""}`);
+        toast("Registrato"); viewAltro("scadenze");};}); return; }
+  if(sub==="rintraccia"){
+    c.innerHTML=`<div class="field"><label>Lotto, prodotto o fornitore</label><input id="qq" placeholder="es. L2311 oppure mozzarella"></div><button class="btn" id="go">Cerca</button><div id="out" style="margin-top:14px"></div>`;
+    $("#go").onclick=async()=>{const s=$("#qq").value.trim(); if(!s) return; const like=`%${s}%`;
+      const [fo]=await Promise.all([q(sb.from("fornitori").select("id,ragione_sociale"))]);
+      const fIds=fo.filter(f=>f.ragione_sociale.toLowerCase().includes(s.toLowerCase())).map(f=>f.id);
+      let rq=sb.from("ricevimenti").select("*").order("created_at",{ascending:false}).limit(100);
+      rq = fIds.length? rq.or(`lotti.ilike.${like},prodotti.ilike.${like},ddt.ilike.${like},fornitore_id.in.(${fIds.join(",")})`) : rq.or(`lotti.ilike.${like},prodotti.ilike.${like},ddt.ilike.${like}`);
+      const [ric, prod] = await Promise.all([q(rq), q(sb.from("produzioni").select("*").or(`lotti.ilike.${like},nome.ilike.${like}`).order("prodotta_il",{ascending:false}).limit(200))]);
+      const att=prod.filter(p=>p.stato==="attivo");
+      $("#out").innerHTML = `${att.length?`<div class="banner bad">${att.length} preparazioni ancora in frigo contengono “${esc(s)}”: isolale.</div>
+        <button class="btn bad" id="richiamo">Avvia richiamo lotto (apre non conformità)</button>`:""}
+        <h2>Arrivi (${ric.length})</h2>`+tab(["Data","Fornitore","Prodotti","Lotti","DDT","Esito"],ric.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",x.prodotti||"",x.lotti||"",x.ddt||"",x.esito]))
+        +`<h2>Preparazioni (${prod.length})</h2>`+tab(["Preparata","Preparazione","Lotti","Scadenza","Stato"],prod.map(p=>[fmtDT(p.prodotta_il),p.nome,p.lotti||"",fmtDT(p.scade_il),p.stato]));
+      $("#richiamo")?.addEventListener("click",async()=>{ await apriNC("Richiamo lotto", `Richiamo per “${s}”. Preparazioni coinvolte: ${att.map(p=>p.nome+" del "+fmtD(p.prodotta_il)).join("; ")}. Isolare i prodotti; se servito al pubblico compilare MOD10 per l'ASL.`);
+        toast("Richiamo avviato"); });};
+    return; }
+  if(sub==="allergeni"){ const r=await q(sb.from("preparazioni").select("*").eq("attivo",true).order("reparto").order("nome"));
+    c.innerHTML=`<div class="noprint" style="margin-bottom:10px"><button class="btn sm sec" onclick="printDoc()">🖨 Stampa / PDF</button></div>
+    <p class="muted">Generata dalle schede preparazioni (Allegato 6). Gli allergeni si modificano dal pannello.</p>
+    <div style="overflow:auto"><table class="t allerg"><tr><th>Preparazione</th>${ALLERGENI.map(a=>`<th style="writing-mode:vertical-rl;transform:rotate(180deg)">${a}</th>`).join("")}</tr>
+    ${r.map(p=>`<tr><td>${esc(p.nome)}</td>${ALLERGENI.map(a=>`<td>${p.allergeni?.includes(a)?"●":""}</td>`).join("")}</tr>`).join("")}</table></div>`; return; }
+  if(sub==="personale"){ const r=await q(sb.from("operatori").select("nome,ruolo,attestato_scadenza,attivo").eq("attivo",true).order("nome"));
+    c.innerHTML=tab(["Nome","Ruolo","Attestato alimentarista"], r.map(o=>[o.nome,o.ruolo, o.attestato_scadenza? (new Date(o.attestato_scadenza)<new Date()?"SCADUTO il ":"valido fino al ")+fmtD(o.attestato_scadenza):"non inserito"]))
+    +`<p class="muted">Corsi di formazione almeno ogni 2 anni e a ogni nuova assunzione. Le date si aggiornano dal pannello.</p>`; return; }
+}
+const opName = id => S.ops.find(o=>o.id===id)?.nome || "";
+function tab(head, rows){ return `<div style="overflow:auto"><table class="t"><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr>
+  ${rows.length? rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="muted">Nessun dato</td></tr>`}</table></div>`; }
+function prossima(s){ if(!s.ultima_data) return new Date(0); const d=new Date(s.ultima_data+"T00:00:00"); d.setDate(d.getDate()+s.frequenza_giorni); return d; }
+function stScad(s){ if(!s.ultima_data) return "bad"; const p=prossima(s); if(p<startDay()) return "bad"; if(p-Date.now()<14*864e5) return "warn"; return "ok"; }
+
+// ====== PANNELLO OPERATIVO (nascosto) ======
+const ADMIN = {
+  preparazioni:{t:"Preparazioni e panini", order:["reparto","ordine","nome"], fields:[
+    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
+    {k:"durata_ore",l:"Durata in frigo (ore)",type:"number",req:1},{k:"durata_sottovuoto_ore",l:"Durata sottovuoto (ore, vuoto = non previsto)",type:"number"},
+    {k:"allergeni",l:"Allergeni",type:"allergeni"},{k:"note",l:"Note"},{k:"ordine",l:"Ordine in elenco",type:"number"},{k:"attivo",l:"Attivo",type:"bool"}],
+    line:r=>`${r.nome}`, sub:r=>`${r.reparto} · ${r.durata_ore} h${r.durata_sottovuoto_ore?` · sottovuoto ${r.durata_sottovuoto_ore} h`:""}${r.allergeni?.length?" · "+r.allergeni.join(", "):""}${r.attivo?"":" · disattivato"}`},
+  apparecchi:{t:"Frigo e congelatori", order:["numero"], fields:[
+    {k:"numero",l:"Numero",type:"number",req:1},{k:"nome",l:"Nome",req:1},{k:"zona",l:"Zona",req:1},{k:"contenuto",l:"Contenuto"},
+    {k:"tipo",l:"Tipo",type:"select",opts:["frigo","congelatore","bevande"]},{k:"setpoint",l:"Valore impostato (°C)",type:"number",req:1},
+    {k:"limite",l:"Limite di allarme (°C)",type:"number",req:1},{k:"sonda_id",l:"ID sonda Shelly (quando arriva)"},{k:"attivo",l:"Attivo",type:"bool"}],
+    line:r=>`n. ${r.numero} · ${r.nome}`, sub:r=>`${r.zona} · ${r.tipo} · limite ${r.limite} °C${r.sonda_id?" · sonda "+r.sonda_id:""}`},
+  operatori:{t:"Operatori", order:["nome"], fields:[
+    {k:"nome",l:"Nome",req:1},{k:"pin",l:"PIN (4 cifre)",req:1},{k:"ruolo",l:"Ruolo",type:"select",opts:["cucina","sala","responsabile"]},
+    {k:"attestato_scadenza",l:"Scadenza attestato alimentarista",type:"date"},{k:"attivo",l:"Attivo",type:"bool"}],
+    line:r=>r.nome, sub:r=>`${r.ruolo}${r.attestato_scadenza?" · attestato fino al "+fmtD(r.attestato_scadenza):""}${r.attivo?"":" · disattivato"}`},
+  pulizie_attivita:{t:"Piano pulizie", order:["ordine"], fields:[
+    {k:"area",l:"Area",req:1},{k:"descrizione",l:"Cosa pulire",req:1},{k:"prodotto",l:"Prodotto"},{k:"dosaggio",l:"Dosaggio"},{k:"metodo",l:"Come"},
+    {k:"frequenza",l:"Frequenza",type:"select",opts:["giornaliera","settimanale","mensile"]},{k:"ordine",l:"Ordine",type:"number"},{k:"attivo",l:"Attivo",type:"bool"}],
+    line:r=>`${r.area} · ${r.descrizione}`, sub:r=>`${r.frequenza}${r.prodotto?" · "+r.prodotto:""}${r.attivo?"":" · disattivato"}`},
+  fornitori:{t:"Fornitori", order:["ragione_sociale"], fields:[
+    {k:"ragione_sociale",l:"Ragione sociale",req:1},{k:"telefono",l:"Telefono"},{k:"email",l:"Email"},{k:"referente",l:"Referente"},{k:"prodotti",l:"Prodotti forniti"},
+    {k:"stato",l:"Stato",type:"select",opts:["approvato","escluso"]},{k:"motivo_esclusione",l:"Motivo esclusione"}],
+    line:r=>r.ragione_sociale, sub:r=>`${r.stato}${r.prodotti?" · "+r.prodotti:""}`},
+  scadenze:{t:"Scadenziario", order:["categoria","descrizione"], fields:[
+    {k:"categoria",l:"Categoria",type:"select",opts:["manutenzione","infestanti","analisi","verifiche","altro"]},{k:"descrizione",l:"Descrizione",req:1},
+    {k:"frequenza_giorni",l:"Ogni quanti giorni",type:"number",req:1},{k:"ultima_data",l:"Ultima volta",type:"date"},{k:"note",l:"Note"},{k:"attivo",l:"Attivo",type:"bool"}],
+    line:r=>r.descrizione, sub:r=>`${r.categoria} · ogni ${r.frequenza_giorni} gg`}
+};
+async function viewPannello(sub){
+  if(S.op.ruolo!=="responsabile"){ app.innerHTML=header("Pannello operativo","#altro")+`<div class="hint">Accesso riservato al responsabile. Cambia operatore e entra con il tuo PIN.</div>`; return; }
+  sub = sub||"preparazioni"; const cfg=ADMIN[sub];
+  app.innerHTML = header("Pannello operativo","#altro")+`<div class="tabs">${Object.entries(ADMIN).map(([k,v])=>`<button class="${k===sub?"on":""}" onclick="location.hash='#pannello/${k}'">${v.t}</button>`).join("")}
+  <button onclick="esci()">Esci dal dispositivo</button></div>
+  <button class="btn" id="nw">+ Aggiungi</button><div class="list" id="ls" style="margin-top:12px"></div>`;
+  let qy=sb.from(sub).select("*"); cfg.order.forEach(o=>qy=qy.order(o));
+  const rows=await q(qy);
+  $("#ls").innerHTML = rows.map(r=>`<div class="row" data-id="${r.id}" style="cursor:pointer"><div class="grow"><div class="ti">${esc(cfg.line(r))}</div><div class="su">${esc(cfg.sub(r))}</div></div><span class="muted">›</span></div>`).join("")||`<div class="muted">Vuoto.</div>`;
+  $("#nw").onclick=()=>editRow(sub,null);
+  app.querySelectorAll("#ls .row").forEach(el=>el.onclick=()=>editRow(sub, rows.find(r=>r.id===el.dataset.id)));
+}
+function editRow(table, r){
+  const cfg=ADMIN[table]; const v=r||{attivo:true, allergeni:[]};
+  const fld=f=>{ const val=v[f.k];
+    if(f.type==="select") return `<select id="f_${f.k}">${f.opts.map(o=>`<option ${o===val?"selected":""}>${o}</option>`).join("")}</select>`;
+    if(f.type==="bool") return `<select id="f_${f.k}"><option value="true" ${val!==false?"selected":""}>Sì</option><option value="false" ${val===false?"selected":""}>No</option></select>`;
+    if(f.type==="allergeni") return `<div class="checks">${ALLERGENI.map(a=>`<label class="chk" style="font-weight:600"><input type="checkbox" data-al="${a}" ${(val||[]).includes(a)?"checked":""} style="width:22px;height:22px"> ${a}</label>`).join("")}</div>`;
+    return `<input id="f_${f.k}" type="${f.type==="number"?"number":f.type==="date"?"date":"text"}" ${f.type==="number"?'step="any"':""} value="${esc(val??"")}">`; };
+  const m=modal(`<h3>${r?"Modifica":"Nuovo"} — ${esc(cfg.t)}</h3>${cfg.fields.map(f=>`<div class="field"><label>${esc(f.l)}${f.req?" *":""}</label>${fld(f)}</div>`).join("")}
+  <div class="mfoot">${r?`<button class="btn bad" id="del">Elimina</button>`:""}<button class="btn sec" onclick="closeModal()">Annulla</button><button class="btn" id="sv">Salva</button></div>`);
+  m.querySelector("#sv").onclick=async()=>{ const o={};
+    for(const f of cfg.fields){
+      if(f.type==="allergeni"){ o[f.k]=[...m.querySelectorAll("[data-al]:checked")].map(x=>x.dataset.al); continue; }
+      let x=m.querySelector("#f_"+f.k).value;
+      if(f.type==="bool") x = x==="true"; else if(f.type==="number") x = x===""?null:Number(x); else x = x.trim()===""?null:x.trim();
+      if(f.req && (x===null||x==="")) return toast(`Compila: ${f.l}`,true);
+      o[f.k]=x; }
+    if(r) await q(sb.from(table).update(o).eq("id",r.id)); else await q(sb.from(table).insert(o));
+    if(table==="operatori") S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome"));
+    toast("Salvato"); viewPannello(table); };
+  m.querySelector("#del")?.addEventListener("click",async()=>{ if(!confirm("Eliminare definitivamente? Se ha già dei registri collegati, meglio impostare Attivo = No.")) return;
+    const {error}=await sb.from(table).delete().eq("id",r.id);
+    if(error) return toast("Non eliminabile perché collegato a registri: impostalo come non attivo.",true);
+    toast("Eliminato"); viewPannello(table); });
+}
+async function esci(){ if(!confirm("Scollegare questo dispositivo? Servirà di nuovo email e password.")) return; localStorage.removeItem("gc_op"); await sb.auth.signOut(); location.hash=""; boot(); }
+
+boot();
+</script>
+</body>
+</html>

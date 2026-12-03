@@ -6,6 +6,7 @@
 //   lenta si usa l'ultima copia salvata e la pagina mostra "Senza connessione".
 // - Foto e loghi: salvati man mano che si vedono.
 // Il gestionale prenotazioni (/prenotazioni/) ha la sua copia offline e qui non passa.
+// Anche il Gestionale Cassina HACCP (/gestionale/) qui non passa.
 const VERSION = "dev";
 const PRECACHE = [];
 
@@ -86,6 +87,7 @@ self.addEventListener("fetch", (e) => {
   }
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/prenotazioni")) return;
+  if (url.pathname.startsWith("/gestionale")) return;
 
   // Pagine del sito (è sempre la stessa pagina: il resto lo fa React)
   if (req.mode === "navigate") {

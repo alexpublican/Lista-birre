@@ -28,6 +28,15 @@ settimana, banchetti, chiusure e rubrica clienti (solo amministratore). È una p
 Al primo avvio la pagina chiede di creare l'account amministratore; poi i colleghi si aggiungono da
 menu ⋯ → Staff. Dettagli del database in `supabase/prenotazioni.md`.
 
+## Gestionale Cassina (HACCP cucina)
+
+`/gestionale/` è il gestionale HACCP della cucina: etichette e registro produzioni (cucina e panini),
+ricevimento merci, temperature frigo, pulizie, segnalazioni, non conformità, scadenziario, rintracciabilità,
+tabella allergeni, e un pannello operativo per il responsabile. È una pagina unica
+(`public/gestionale/index.html`) che usa un progetto Supabase separato (**Gestionale Cassina**,
+`cbpnoaxlzlhmbgmwvkcg`). Si entra con l'account del dispositivo (email e password di Supabase Auth),
+poi ogni persona sceglie il proprio nome e inserisce il PIN. Il service worker del menù non tocca questa cartella.
+
 ## Com'è fatto
 
 | Parte | Dove | Cosa fa |
