@@ -113,7 +113,8 @@ const SUPABASE_KEY = "sb_publishable_1_y2r-vWA9EAgZ3oLpRMCA_zaOe9pS4";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const ALLERGENI = ["Glutine","Crostacei","Uova","Pesce","Arachidi","Soia","Latte","Frutta a guscio","Sedano","Senape","Sesamo","Solfiti","Lupini","Molluschi"];
-const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", scongelato:"Scongelato", abbattuto:"Abbattuto"};
+const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattuto", congelato:"Congelato", scongelato:"Scongelato"};
+const DATA_LBL = {fresco:"Prodotto il", sottovuoto:"Prodotto il", abbattuto:"Prodotto il", congelato:"Congelato il", scongelato:"Scongelato il"};
 const MERCI = {deperibile:{l:"Deperibili",max:7},pesce:{l:"Pesce",max:5},surgelato:{l:"Surgelati",max:-18},secco:{l:"Secco / ambiente",max:null}};
 const CONTROLLI_RIC = ["Merce corrispondente all'ordine","Etichette presenti e leggibili","Scadenze valide","Aspetto, colore e odore normali","Imballi integri, nessun segno di infestanti","Mezzo e trasportatore puliti"];
 
@@ -146,8 +147,8 @@ function labelHTML(p){
   return `<div class="label-prev lbl"><div class="h"><span>BIRRERIA CASSINA</span><span>HACCP</span></div>
   <div class="nm">${esc(p.nome)}</div>
   <div class="sm">${esc(TIPI_PROD[p.tipo]||"")}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · Lotto: ${esc(p.lotti)}`:""}</div>
-  <div class="sm">Prep.: ${fmtDT(p.prodotta_il)} · ${esc(opn)}</div>
-  <div class="ex">Usare entro: ${fmtD(p.scade_il)} ${fmtT(p.scade_il)}</div>
+  <div class="ex">${DATA_LBL[p.tipo]||"Prodotto il"}: ${fmtD(p.prodotta_il)} ${fmtT(p.prodotta_il)}</div>
+  <div class="sm">Operatore: ${esc(opn)}</div>
   <div class="sm">${p.allergeni?.length?"Allergeni: "+esc(p.allergeni.join(", ")):"Allergeni: nessuno dichiarato"}${p.tipo==="scongelato"?" · NON RICONGELARE":""}</div></div>`;
 }
 function printLabel(p, copie=1){ $("#print-area").innerHTML = Array(Math.max(1,copie)).fill(labelHTML(p)).join("");
@@ -258,7 +259,7 @@ async function viewHome(){
     puliziePending()
   ]);
   const frBad = fr.filter(f=>f.lv==="bad"), frWarn=fr.filter(f=>f.lv==="warn"), frNone=fr.filter(f=>f.lv==="none" && f.tipo!=="bevande");
-  const inScad = prodOggi.filter(p=>p.stato==="attivo" && new Date(p.scade_il)<=endDay());
+  const inScad = prodOggi.filter(p=>p.stato==="attivo" && p.scade_il && new Date(p.scade_il)<=endDay());
   const cuc = prodOggi.filter(p=>p.reparto==="cucina" && new Date(p.prodotta_il)>=startDay()).length;
   const pan = prodOggi.filter(p=>p.reparto==="panini" && new Date(p.prodotta_il)>=startDay()).length;
   const scadute = scad.filter(s=>stScad(s)==="bad").length;
@@ -289,14 +290,14 @@ async function viewProduzione(reparto){
     q(sb.from("produzioni").select("*").eq("reparto",reparto).or(`prodotta_il.gte.${startDay().toISOString()},stato.eq.attivo`).order("prodotta_il",{ascending:false}).limit(300))
   ]);
   const attive = oggi.filter(p=>p.stato==="attivo");
-  const scaduteOra = attive.filter(p=>new Date(p.scade_il)<new Date());
+  const scaduteOra = attive.filter(p=>p.scade_il && new Date(p.scade_il)<new Date());
   $("#c").innerHTML = `
   ${scaduteOra.length?`<div class="banner bad">${scaduteOra.length} preparazioni scadute da eliminare (in fondo alla lista)</div>`:""}
   <h2>${reparto==="cucina"?"Cosa hai preparato?":"Quali panini hai preparato?"}</h2>
   ${preps.length?`<div class="grid-btns">${preps.map(p=>`<button class="pbtn" data-id="${p.id}">${esc(p.nome)}<small>${durTxt(p.durata_ore)}${p.durata_sottovuoto_ore?` · sottovuoto ${durTxt(p.durata_sottovuoto_ore)}`:""}</small></button>`).join("")}</div>`
    :`<div class="hint">Nessuna voce. Il responsabile le aggiunge dal pannello operativo.</div>`}
   <h2>In frigo (attive)</h2>
-  <div class="list">${attive.length? attive.sort((a,b)=>new Date(a.scade_il)-new Date(b.scade_il)).map(rowProd).join("") : `<div class="muted">Nessuna preparazione attiva.</div>`}</div>
+  <div class="list">${attive.length? attive.sort((a,b)=>(a.scade_il?new Date(a.scade_il):Infinity)-(b.scade_il?new Date(b.scade_il):Infinity)).map(rowProd).join("") : `<div class="muted">Nessuna preparazione attiva.</div>`}</div>
   <h2>Chiuse oggi</h2>
   <div class="list">${oggi.filter(p=>p.stato!=="attivo").map(rowProd).join("")||`<div class="muted">—</div>`}</div>`;
   app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>nuovaProd(preps.find(p=>p.id===b.dataset.id), reparto));
@@ -304,8 +305,8 @@ async function viewProduzione(reparto){
 }
 const durTxt = h => h>=48 && h%24===0 ? (h/24)+" gg" : h+" h";
 function rowProd(p){
-  const sc=new Date(p.scade_il), now=new Date();
-  const st = p.stato!=="attivo" ? `<span class="chip">${p.stato}</span>` : sc<now ? `<span class="chip bad">SCADUTO</span>` : sc<=endDay()? `<span class="chip warn">scade oggi ${fmtT(sc)}</span>` : `<span class="chip ok">fino al ${fmtD(sc)}</span>`;
+  const sc=p.scade_il?new Date(p.scade_il):null, now=new Date();
+  const st = p.stato!=="attivo" ? `<span class="chip">${p.stato}</span>` : !sc ? `<span class="chip">in congelatore</span>` : sc<now ? `<span class="chip bad">SCADUTO</span>` : sc<=endDay()? `<span class="chip warn">scade oggi ${fmtT(sc)}</span>` : `<span class="chip ok">fino al ${fmtD(sc)}</span>`;
   const opn = S.ops.find(o=>o.id===p.operatore_id)?.nome||"";
   return `<div class="row"><div class="grow"><div class="ti">${esc(p.nome)} ${st}</div>
   <div class="su">${fmtDT(p.prodotta_il)} · ${esc(TIPI_PROD[p.tipo])}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · lotto ${esc(p.lotti)}`:""} · ${esc(opn)}</div></div>
@@ -317,7 +318,7 @@ async function azioneProd(act, p, reparto){
   toast(act==="consumato"?"Segnato come finito":"Segnato come buttato"); viewProduzione(reparto);
 }
 function nuovaProd(prep, reparto){
-  const tipi = ["fresco"]; if(prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina") tipi.push("scongelato","abbattuto");
+  const tipi = ["fresco"]; if(prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina") tipi.push("abbattuto","congelato","scongelato");
   const unita = reparto==="panini" ? ["pz"] : ["porz.","kg","vaschette","pz"];
   let tipo="fresco", qta = reparto==="panini"?1:"", un=unita[0], copie=1;
   const m = modal(`<h3>${esc(prep.nome)}</h3>
@@ -328,10 +329,10 @@ function nuovaProd(prep, reparto){
   <div class="field"><label>Etichette da stampare</label><div class="stepper"><button id="cm">−</button><input id="cp" value="1" inputmode="numeric"><button id="cpp">+</button></div></div>
   <div id="prev"></div>
   <div class="mfoot"><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva e stampa</button></div>`);
-  const draft = ()=>{ const h = tipo==="sottovuoto"?prep.durata_sottovuoto_ore : tipo==="scongelato"? Math.min(prep.durata_ore,24) : prep.durata_ore;
+  const draft = ()=>{ const h = tipo==="sottovuoto"?prep.durata_sottovuoto_ore : tipo==="scongelato"? Math.min(prep.durata_ore,24) : tipo==="congelato"? null : prep.durata_ore;
     const now=new Date(); return {nome:prep.nome, reparto, preparazione_id:prep.id, tipo, quantita: m.querySelector("#qt").value? Number(String(m.querySelector("#qt").value).replace(",",".")):null,
       unita:m.querySelector("#un").value, lotti:m.querySelector("#lt").value.trim()||null, allergeni:prep.allergeni||[], prodotta_il:now.toISOString(),
-      scade_il:new Date(now.getTime()+h*3600e3).toISOString(), operatore_id:S.op.id}; };
+      scade_il: h==null? null : new Date(now.getTime()+h*3600e3).toISOString(), operatore_id:S.op.id}; };
   const prev = ()=>{ m.querySelector("#prev").innerHTML = labelHTML(draft()); };
   m.querySelectorAll("#tp button").forEach(b=>b.onclick=()=>{tipo=b.dataset.v; m.querySelectorAll("#tp button").forEach(x=>x.classList.toggle("on",x===b)); prev();});
   const step=(id,d,min)=>{const i=m.querySelector(id); const v=Math.max(min,(Number(String(i.value).replace(",","."))||0)+d); i.value=v; prev();};
@@ -480,8 +481,8 @@ async function viewAltro(sub){
     c.innerHTML=sel; $("#pr").onclick=printDoc;
     const load=async()=>{ const d=new Date($("#dt").value+"T00:00:00"); const a=startDay(d).toISOString(), b=endDay(d).toISOString();
       if(sub==="registro"){ const r=await q(sb.from("produzioni").select("*").gte("prodotta_il",a).lte("prodotta_il",b).order("prodotta_il"));
-        $("#out").innerHTML = `<h2>Registro produzioni — ${fmtD(d)}</h2>`+tab(["Ora","Reparto","Preparazione","Tipo","Q.tà","Lotti","Scadenza","Operatore","Esito"],
-          r.map(p=>[fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",fmtDT(p.scade_il),opName(p.operatore_id),p.stato]));}
+        $("#out").innerHTML = `<h2>Registro produzioni — ${fmtD(d)}</h2>`+tab(["Ora","Reparto","Preparazione","Tipo","Q.tà","Lotti","Scadenza interna","Operatore","Esito"],
+          r.map(p=>[fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",opName(p.operatore_id),p.stato]));}
       if(sub==="temperature"){ const [ap,r]=await Promise.all([q(sb.from("apparecchi").select("*")), q(sb.from("letture").select("*").gte("created_at",a).lte("created_at",b).order("created_at"))]);
         $("#out").innerHTML = `<h2>Temperature — ${fmtD(d)}</h2>`+tab(["Ora","Apparecchio","°C","Esito","Origine","Operatore"],
           r.map(l=>{const x=ap.find(z=>z.id===l.apparecchio_id)||{}; return [fmtT(l.created_at),`n.${x.numero} ${x.nome}`,l.valore,x.id?livelloNome(x,l.valore):"",l.origine,opName(l.operatore_id)];}));}
@@ -536,7 +537,7 @@ async function viewAltro(sub){
       $("#out").innerHTML = `${att.length?`<div class="banner bad">${att.length} preparazioni ancora in frigo contengono “${esc(s)}”: isolale.</div>
         <button class="btn bad" id="richiamo">Avvia richiamo lotto (apre non conformità)</button>`:""}
         <h2>Arrivi (${ric.length})</h2>`+tab(["Data","Fornitore","Prodotti","Lotti","DDT","Esito"],ric.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",x.prodotti||"",x.lotti||"",x.ddt||"",x.esito]))
-        +`<h2>Preparazioni (${prod.length})</h2>`+tab(["Preparata","Preparazione","Lotti","Scadenza","Stato"],prod.map(p=>[fmtDT(p.prodotta_il),p.nome,p.lotti||"",fmtDT(p.scade_il),p.stato]));
+        +`<h2>Preparazioni (${prod.length})</h2>`+tab(["Preparata","Preparazione","Lotti","Scadenza","Stato"],prod.map(p=>[fmtDT(p.prodotta_il),p.nome,p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",p.stato]));
       $("#richiamo")?.addEventListener("click",async()=>{ await apriNC("Richiamo lotto", `Richiamo per “${s}”. Preparazioni coinvolte: ${att.map(p=>p.nome+" del "+fmtD(p.prodotta_il)).join("; ")}. Isolare i prodotti; se servito al pubblico compilare MOD10 per l'ASL.`);
         toast("Richiamo avviato"); });};
     return; }
