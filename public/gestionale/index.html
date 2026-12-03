@@ -38,6 +38,16 @@ box-shadow:0 1px 3px #0002;display:flex;flex-direction:column;justify-content:sp
 .banner{border-radius:var(--r);padding:12px 16px;margin-bottom:14px;font-weight:600}
 .banner.bad{background:var(--badbg);color:var(--bad)} .banner.warn{background:var(--warnbg);color:var(--warn)} .banner.ok{background:var(--okbg);color:var(--ok)}
 .banner a{color:inherit}
+.gear{border:0;background:transparent;width:40px;height:40px;border-radius:50%;font-size:22px;color:var(--mute);cursor:pointer;line-height:1}
+.gear:active{background:var(--card)}
+.avvisi{display:block;width:100%;border:0;text-align:left;border-radius:var(--r);padding:14px 16px;margin-bottom:14px;background:var(--card);box-shadow:0 1px 3px #0002;cursor:pointer}
+.avvisi.bad{outline:3px solid var(--bad)} .avvisi.warn{outline:3px solid #e8b74a}
+.avvisi .tt{display:flex;align-items:center;gap:8px;font-weight:700;font-size:18px}
+.avvisi .n{background:var(--bad);color:#fff;border-radius:999px;font-size:14px;padding:1px 9px}
+.avvisi.warn .n{background:#c98a12}
+.avvisi .li{font-size:15px;margin-top:6px;display:flex;gap:8px}
+.avvisi .more{margin-left:auto;font-size:15px;color:var(--mute);font-weight:600}
+.avvisi.ok{padding:10px 16px;color:var(--ok);font-weight:600;box-shadow:none;background:var(--okbg)}
 .btn{border:0;border-radius:14px;padding:14px 18px;font-weight:700;background:var(--brand);color:#fff;cursor:pointer;min-height:52px}
 .btn.sec{background:#fff;color:var(--brand);border:2px solid var(--line)}
 .btn.ok{background:var(--ok);color:#fff} .btn.bad{background:var(--bad);color:#fff}
@@ -122,7 +132,7 @@ const ALLERGENI = ["Glutine","Crostacei","Uova","Pesce","Arachidi","Soia","Latte
 const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattuto", gelo:"Gelo", congelato:"Congelato", scongelato:"Scongelato", aperto:"Aperto"};
 const DATA_LBL = {fresco:"Prodotto il", sottovuoto:"Prodotto il", abbattuto:"Prodotto il", gelo:"Prodotto il", congelato:"Congelato il", scongelato:"Scongelato il", aperto:"Aperto il"};
 const AREE_SALA = ["Bar","Cantina","Servizi igienici e spogliatoio"];
-const SALA_OK = ["home","sala","ricevimento","frigo","pulizie","segnala"];
+const SALA_OK = ["home","avvisi","sala","ricevimento","frigo","pulizie","segnala"];
 const isSala = () => S.op?.ruolo==="sala";
 // Ore di conservazione per tipo (null = non impostata nel pannello)
 function durataOre(prep, tipo){
@@ -273,7 +283,7 @@ async function route(){
   let [v, sub] = (location.hash.slice(1)||"home").split("/");
   if(isSala() && !SALA_OK.includes(v)) v="home";
   const views = {home:viewHome, produzione:()=>viewProduzione("cucina"), panini:()=>viewProduzione("panini"), sala:()=>viewProduzione("sala"), ricevimento:viewRicevimento,
-    frigo:viewFrigo, pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
+    frigo:viewFrigo, avvisi:viewAvvisi, pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
   try{ await (views[v]||viewHome)(); window.scrollTo(0,0);} catch(e){ console.error(e); }
 }
 window.addEventListener("hashchange", route);
@@ -281,31 +291,22 @@ window.addEventListener("hashchange", route);
 // ====== HOME ======
 async function viewHome(){
   app.innerHTML = `<header class="top"><h1>Gestionale Cassina</h1><span class="op">${esc(S.op.nome)}</span>
+  ${S.op.ruolo==="responsabile"?`<button class="gear" aria-label="Pannello operativo" title="Pannello operativo" onclick="location.hash='#pannello'">⚙</button>`:""}
   <button class="back" id="cambia">Cambia</button></header><div id="ban"></div><div class="muted" style="margin:0 2px 12px;text-transform:capitalize">${fmtDay(new Date())}</div>
   <div class="tiles" id="tiles"></div>
   ${isSala()?"":`<div style="margin-top:16px"><button class="btn sec big" onclick="location.hash='#altro'">Altro ›</button></div>`}`;
   $("#cambia").onclick=async()=>{ await esciSessione(); location.hash="#home"; viewOperatore(); };
-  const [fr, nc, prodOggi, scad, pul] = await Promise.all([
+  const [fr, prodOggi, pul, avv] = await Promise.all([
     fridgeStatus(),
-    q(sb.from("non_conformita").select("id").neq("stato","chiusa")),
-    q(sb.from("produzioni").select("id,reparto,stato,scade_il,prodotta_il").or(`prodotta_il.gte.${startDay().toISOString()},and(stato.eq.attivo,scade_il.lte.${endDay().toISOString()})`)),
-    q(sb.from("scadenze").select("*").eq("attivo",true)),
-    puliziePending()
+    q(sb.from("produzioni").select("id,reparto,prodotta_il").gte("prodotta_il",startDay().toISOString())),
+    puliziePending(),
+    raccogliAvvisi()
   ]);
   const frBad = fr.filter(f=>f.lv==="bad"), frWarn=fr.filter(f=>f.lv==="warn"), frNone=fr.filter(f=>f.lv==="none" && f.tipo!=="bevande");
-  const inScad = prodOggi.filter(p=>p.stato==="attivo" && p.scade_il && new Date(p.scade_il)<=endDay());
-  const cuc = prodOggi.filter(p=>p.reparto==="cucina" && new Date(p.prodotta_il)>=startDay()).length;
-  const pan = prodOggi.filter(p=>p.reparto==="panini" && new Date(p.prodotta_il)>=startDay()).length;
-  const sal = prodOggi.filter(p=>p.reparto==="sala" && new Date(p.prodotta_il)>=startDay()).length;
-  const scadute = scad.filter(s=>stScad(s)==="bad").length;
-  const msgs=[];
-  if(frBad.length) msgs.push(`<div class="banner bad">⚠ Frigo in allarme: ${frBad.map(f=>"n."+f.numero).join(", ")} — <a href="#frigo">apri</a></div>`);
-  if(inScad.length) msgs.push(`<div class="banner warn">${inScad.length} preparazioni scadono oggi o sono scadute — <a href="#produzione">controlla</a></div>`);
-  if(nc.length) msgs.push(`<div class="banner warn">${nc.length} non conformità aperte — <a href="#altro/nc">apri</a></div>`);
-  if(scadute) msgs.push(`<div class="banner warn">${scadute} scadenze superate (manutenzioni, analisi…) — <a href="#altro/scadenze">apri</a></div>`);
-  if(isSala()) msgs.splice(frBad.length?1:0);
-  if(!msgs.length) msgs.push(`<div class="banner ok">Tutto in ordine.</div>`);
-  $("#ban").innerHTML=msgs.join("");
+  const cuc = prodOggi.filter(p=>p.reparto==="cucina").length;
+  const pan = prodOggi.filter(p=>p.reparto==="panini").length;
+  const sal = prodOggi.filter(p=>p.reparto==="sala").length;
+  $("#ban").innerHTML = pannelloAvvisi(avv);
   let tiles=[
     {h:"#produzione",ic:"🍲",t:"Produzione cucina",s:`${cuc} etichette oggi`},
     {h:"#panini",ic:"🥪",t:"Panini",s:`${pan} registrati oggi`},
@@ -318,6 +319,45 @@ async function viewHome(){
   if(isSala()) tiles=[tSala, ...tiles.filter(t=>["#frigo","#pulizie","#ricevimento","#segnala"].includes(t.h))];
   else if(S.op.ruolo==="responsabile") tiles.splice(2,0,tSala);
   $("#tiles").innerHTML=tiles.map(t=>`<button class="tile ${t.cls||""}" onclick="location.hash='${t.h}'"><span class="ic">${t.ic}</span><span><div class="t">${t.t}</div><div class="s">${t.s}</div></span></button>`).join("");
+}
+
+// ====== AVVISI ======
+async function raccogliAvvisi(){
+  const sala=isSala(), out=[], add=(lv,ic,t,d,h)=>out.push({lv,ic,t,d,h});
+  const fr = await fridgeStatus();
+  fr.filter(f=>f.lv==="bad").forEach(f=>add("bad","🌡️",`Frigo n.${f.numero} in allarme`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
+  fr.filter(f=>f.lv==="warn").forEach(f=>add("warn","🌡️",`Frigo n.${f.numero} da controllare`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
+  if(sala) return out;
+  const [prod, nc, scad, ops] = await Promise.all([
+    q(sb.from("produzioni").select("id,nome,reparto,scade_il").eq("stato","attivo").lte("scade_il",endDay().toISOString())),
+    q(sb.from("non_conformita").select("id,origine,descrizione,created_at").neq("stato","chiusa")),
+    q(sb.from("scadenze").select("*").eq("attivo",true)),
+    q(sb.from("operatori").select("nome,attestato_scadenza").eq("attivo",true))
+  ]);
+  const now=new Date(), pag={cucina:"#produzione",panini:"#panini",sala:"#sala"};
+  prod.filter(p=>new Date(p.scade_il)<now).forEach(p=>add("bad","🗑️",`${p.nome}: scaduto`,`Da eliminare (scaduto ${fmtDT(p.scade_il)})`,pag[p.reparto]||"#produzione"));
+  prod.filter(p=>new Date(p.scade_il)>=now).forEach(p=>add("warn","⏰",`${p.nome}: scade oggi`,`alle ${fmtT(p.scade_il)}`,pag[p.reparto]||"#produzione"));
+  nc.forEach(n=>add("warn","⚠️",`Non conformità: ${n.origine||"segnalazione"}`,`${n.descrizione||""} · ${fmtD(n.created_at)}`,"#altro/nc"));
+  scad.filter(x=>stScad(x)==="bad").forEach(x=>add("warn","🗓️",`Scadenza superata: ${x.descrizione}`,x.ultima_data?`ultima volta il ${fmtD(x.ultima_data)}`:"mai registrata","#altro/scadenze"));
+  ops.filter(o=>o.attestato_scadenza && new Date(o.attestato_scadenza)<now).forEach(o=>add("warn","👥",`Attestato scaduto: ${o.nome}`,`scaduto il ${fmtD(o.attestato_scadenza)}`,"#altro/personale"));
+  return out.sort((a,b)=>(a.lv==="bad"?0:1)-(b.lv==="bad"?0:1));
+}
+function pannelloAvvisi(avv){
+  if(!avv.length) return `<div class="avvisi ok">✓ Nessun avviso</div>`;
+  const lv = avv.some(a=>a.lv==="bad")?"bad":"warn";
+  return `<button class="avvisi ${lv}" onclick="location.hash='#avvisi'"><div class="tt">🔔 Avvisi <span class="n">${avv.length}</span><span class="more">Vedi tutti ›</span></div>
+  ${avv.slice(0,3).map(a=>`<div class="li"><span>${a.ic}</span><span class="${a.lv}">${esc(a.t)}</span></div>`).join("")}
+  ${avv.length>3?`<div class="li muted">e altri ${avv.length-3}…</div>`:""}</button>`;
+}
+async function viewAvvisi(){
+  app.innerHTML = header("Avvisi")+`<div id="c"><div class="muted">Carico…</div></div>`;
+  const avv = await raccogliAvvisi();
+  const riga = a=>`<div class="row"><span style="font-size:24px">${a.ic}</span><div class="grow"><div class="ti ${a.lv}">${esc(a.t)}</div><div class="su">${esc(a.d||"")}</div></div>
+    <button class="btn sm sec" onclick="location.hash='${a.h}'">Apri</button></div>`;
+  const urg=avv.filter(a=>a.lv==="bad"), ctr=avv.filter(a=>a.lv!=="bad");
+  $("#c").innerHTML = !avv.length? `<div class="avvisi ok">✓ Nessun avviso. Tutto in ordine.</div>` :
+    (urg.length?`<h2 class="bad">Urgenti</h2><div class="list">${urg.map(riga).join("")}</div>`:"")+
+    (ctr.length?`<h2>Da controllare</h2><div class="list">${ctr.map(riga).join("")}</div>`:"");
 }
 
 // ====== PRODUZIONE / PANINI ======
@@ -564,7 +604,7 @@ const ALTRO = [
 async function viewAltro(sub){
   if(!sub){
     app.innerHTML = header("Altro")+`<div class="grid-btns">${ALTRO.map(a=>`<button class="pbtn" onclick="location.hash='#altro/${a.k}'">${a.ic} ${a.t}</button>`).join("")}</div>
-    <h2>Impostazioni</h2><button class="btn sec" onclick="location.hash='#pannello'">Pannello operativo (responsabile)</button>`;
+`;
     return;
   }
   const t = ALTRO.find(a=>a.k===sub)?.t || "Altro";
@@ -689,9 +729,9 @@ const ADMIN = {
     line:r=>r.descrizione, sub:r=>`${r.categoria} · ogni ${r.frequenza_giorni} gg`}
 };
 async function viewPannello(sub){
-  if(S.op.ruolo!=="responsabile"){ app.innerHTML=header("Pannello operativo","#altro")+`<div class="hint">Accesso riservato al responsabile. Cambia operatore e entra con il tuo PIN.</div>`; return; }
+  if(S.op.ruolo!=="responsabile"){ app.innerHTML=header("Pannello operativo")+`<div class="hint">Accesso riservato al responsabile. Cambia operatore e entra con il tuo PIN.</div>`; return; }
   sub = sub||"preparazioni"; const cfg=ADMIN[sub];
-  app.innerHTML = header("Pannello operativo","#altro")+`<div class="tabs">${Object.entries(ADMIN).map(([k,v])=>`<button class="${k===sub?"on":""}" onclick="location.hash='#pannello/${k}'">${v.t}</button>`).join("")}
+  app.innerHTML = header("Pannello operativo")+`<div class="tabs">${Object.entries(ADMIN).map(([k,v])=>`<button class="${k===sub?"on":""}" onclick="location.hash='#pannello/${k}'">${v.t}</button>`).join("")}
   <button onclick="esci()">Esci</button></div>
   <button class="btn" id="nw">+ Aggiungi</button><div class="list" id="ls" style="margin-top:12px"></div>`;
   let qy=sb.from(sub).select("*"); cfg.order.forEach(o=>qy=qy.order(o));
