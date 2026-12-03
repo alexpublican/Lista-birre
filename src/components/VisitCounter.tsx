@@ -9,6 +9,7 @@ import { useI18n, type TKey } from "@/lib/i18n";
 type Visite = { oggi: number; mese: number; anno: number; totale: number };
 
 const SESSION_KEY = "cassina_visita";
+const SEEN_KEY = "cassina_gia_visto";
 let pending: Promise<Visite> | null = null;
 
 function loadVisite(): Promise<Visite> {
@@ -19,7 +20,16 @@ function loadVisite(): Promise<Visite> {
   } catch {
     /* navigazione privata: si conta comunque */
   }
-  const p = (counted ? apiGet<Visite>("/visite") : apiPost<Visite>("/visite")).then((v: Visite) => {
+  // Dati anonimi per le statistiche riservate: lingua del telefono e se il browser era già passato.
+  let ritorno = false;
+  try {
+    ritorno = localStorage.getItem(SEEN_KEY) === "1";
+    localStorage.setItem(SEEN_KEY, "1");
+  } catch {
+    /* ignora */
+  }
+  const info = { lingua: (navigator.language || "").slice(0, 2), ritorno };
+  const p = (counted ? apiGet<Visite>("/visite") : apiPost<Visite>("/visite", info)).then((v: Visite) => {
     try {
       sessionStorage.setItem(SESSION_KEY, "1");
     } catch {

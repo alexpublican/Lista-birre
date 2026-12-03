@@ -28,6 +28,7 @@ const page = (load: () => Promise<{ default: ComponentType }>) =>
 const AdminPin = page(() => import("@/pages/AdminPin"));
 const AdminDashboard = page(() => import("@/pages/AdminDashboard"));
 const MenuAdmin = page(() => import("@/pages/MenuAdmin"));
+const AdminStats = page(() => import("@/pages/AdminStats"));
 const LocaleAdmin = page(() => import("@/pages/LocaleAdmin"));
 const Poster = page(() => import("@/pages/Poster"));
 const MenuStampa = page(() => import("@/pages/MenuStampa"));
@@ -53,6 +54,7 @@ export default function App() {
         <Route path="/classico" element={<PublicMenu />} />
         <Route path="/admin" element={<AdminPin />} />
         <Route path="/admin/dashboard" element={<AdminDashboard />} />
+        <Route path="/admin/statistiche" element={<AdminStats />} />
         <Route path="/prova" element={<PublicMenuDoors />} />
         <Route path="/poster" element={<Poster />} />
         <Route path="/stampa" element={<MenuStampa />} />

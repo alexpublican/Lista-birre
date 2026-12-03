@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -108,6 +108,7 @@ function RatingCell({ r }: { r?: { avg: number; count: number } }) {
 export default function AdminDashboard() {
   const { t, lang } = useI18n();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<AdminMe>("/auth/me"), retry: false });
   const { data, isPending: beersLoading } = useBeers();
   const stats = useQuery({
@@ -326,6 +327,7 @@ export default function AdminDashboard() {
   return (
     <div className="min-h-screen">
       <HistoricHeader
+        onLongPress={() => navigate("/admin/statistiche")}
         right={
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="sm" onClick={() => window.location.reload()} data-testid="refresh-button">

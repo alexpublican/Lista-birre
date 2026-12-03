@@ -249,3 +249,25 @@ revoke execute on function public.visite_stats(date) from public, anon, authenti
 revoke execute on function public.conta_visita(date) from public, anon, authenticated;
 grant execute on function public.visite_stats(date) to service_role;
 grant execute on function public.conta_visita(date) to service_role;
+
+-- Dettaglio anonimo di ogni visita (dal 3 dic 2026) per la pagina Statistiche riservata
+-- (/admin/statistiche). Nessun IP né identificativo: solo ora, giorno della settimana,
+-- lingua del telefono, tipo di dispositivo, Paese e città approssimativi (da Cloudflare),
+-- e se il browser era già passato di qui.
+create table if not exists public.visite_dettaglio (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  giorno date not null,
+  ora smallint,
+  dow smallint,
+  lingua text,
+  dispositivo text,
+  paese text,
+  citta text,
+  ritorno boolean
+);
+create index if not exists visite_dettaglio_giorno on public.visite_dettaglio (giorno);
+alter table public.visite_dettaglio enable row level security;
+revoke all on public.visite_dettaglio from anon, authenticated;
+-- La funzione public.visite_report(p_giorno date) restituisce tutti i numeri della pagina
+-- (vedi migrazione "visite_dettaglio_statistiche" su Supabase); eseguibile solo da service_role.

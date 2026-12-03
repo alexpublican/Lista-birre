@@ -993,7 +993,51 @@ const oggiRoma = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome
 type Visite = { oggi: number; mese: number; anno: number; totale: number };
 const numVisite = (v: Visite): Visite => ({ oggi: +v.oggi, mese: +v.mese, anno: +v.anno, totale: +v.totale });
 on("GET", "/visite", async (c) => json(numVisite(await c.db.rpc<Visite>("visite_stats", { p_giorno: oggiRoma() }))));
-on("POST", "/visite", async (c) => json(numVisite(await c.db.rpc<Visite>("conta_visita", { p_giorno: oggiRoma() }))));
+on("POST", "/visite", async (c) => {
+  const giorno = oggiRoma();
+  c.ctx.waitUntil(salvaDettaglio(c, giorno).catch((e) => console.error("visite dettaglio", e)));
+  return json(numVisite(await c.db.rpc<Visite>("conta_visita", { p_giorno: giorno })));
+});
+
+// Dettaglio anonimo della visita per la pagina Statistiche riservata (/admin/statistiche).
+// Niente IP né identificativi: ora, giorno della settimana, lingua, dispositivo, Paese e città
+// approssimativi (li fornisce Cloudflare) e se il browser era già passato.
+const BOT = /bot|crawl|spider|slurp|preview|headless|lighthouse/i;
+async function salvaDettaglio(c: C, giorno: string) {
+  const ua = c.req.headers.get("user-agent") ?? "";
+  if (BOT.test(ua)) return;
+  let body: Record<string, unknown> = {};
+  try {
+    body = ((await c.req.json()) as Record<string, unknown>) ?? {};
+  } catch {
+    /* corpo vuoto */
+  }
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", hour: "2-digit", hourCycle: "h23", weekday: "short" })
+      .formatToParts(new Date())
+      .map((p) => [p.type, p.value]),
+  );
+  const dow = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(parts.weekday) + 1;
+  const dispositivo = /iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobi/i.test(ua))
+    ? "tablet"
+    : /Mobi|iPhone|Android/i.test(ua)
+      ? "telefono"
+      : "computer";
+  const cf = (c.req as Request & { cf?: { country?: string; city?: string } }).cf;
+  const lingua = typeof body.lingua === "string" ? body.lingua.toLowerCase().slice(0, 2).replace(/[^a-z]/g, "") : "";
+  await c.db.insert("visite_dettaglio", {
+    giorno,
+    ora: Number(parts.hour) % 24,
+    dow: dow || null,
+    lingua: lingua || null,
+    dispositivo,
+    paese: cf?.country?.slice(0, 2) || null,
+    citta: cf?.city?.slice(0, 60) || null,
+    ritorno: typeof body.ritorno === "boolean" ? body.ritorno : null,
+  });
+}
+
+on("GET", "/admin/statistiche", admin(async (c) => json(await c.db.rpc("visite_report", { p_giorno: oggiRoma() }))));
 
 /** Ordine e didascalie (le foto si aggiungono e tolgono con /locale/photo). */
 on(

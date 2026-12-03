@@ -478,3 +478,35 @@
 .mx .histsug .an{min-width:0;flex:1}
 .mx .histsug .an b{display:block;font-weight:500;font-size:14px;color:#FAF5EF;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mx .histsug .an small{display:block;font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- Statistiche riservate (/admin/statistiche) ---------- */
+.mx .st h2{font-family:var(--head);font-size:18px;font-weight:600;margin:0;color:var(--fg)}
+.mx .st-kpi{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:24px}
+@media(min-width:640px){.mx .st-kpi{grid-template-columns:repeat(4,1fr)}}
+.mx .st-kpi>div{border:1px solid var(--border);background:var(--card);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:2px}
+.mx .st-kn{font-family:var(--head);font-size:30px;font-weight:600;color:#F1D3A1;line-height:1.1}
+.mx .st-kl{font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--mtx)}
+.mx .st-rec{margin:12px 2px 0;font-size:14px;color:#E7D9CC}
+.mx .st-rec b{color:#F1D3A1;font-weight:600}
+.mx .st-box{border:1px solid var(--border);background:var(--card);border-radius:14px;padding:16px;margin-top:14px;min-width:0}
+.mx .st-sub{margin:4px 0 0;font-size:12.5px;color:var(--mtx)}
+.mx .st-sec{margin:36px 2px 0;font-family:var(--head);font-size:24px;font-weight:600;color:var(--fg)}
+.mx .st-sec+.st-sub{margin-left:2px}
+.mx .st-two{display:grid;gap:0 14px}
+@media(min-width:768px){.mx .st-two{grid-template-columns:1fr 1fr}}
+.mx .st-pick{margin:10px 0 6px;font-family:var(--mono);font-size:13px;color:#F1D3A1;min-height:18px}
+.mx .st-cols{display:flex;align-items:stretch;gap:2px;height:150px}
+.mx .st-col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;background:none;border:0;padding:0;cursor:pointer;position:relative;padding-bottom:18px}
+.mx .st-bar{display:block;background:#8A6A3B;border-radius:4px 4px 0 0;transition:background-color .15s}
+.mx .st-col.on .st-bar,.mx .st-col:hover .st-bar{background:#E3B26A}
+.mx .st-tick{position:absolute;bottom:0;left:50%;transform:translateX(-50%);font-size:10px;color:var(--mtx);white-space:nowrap}
+.mx .st-cols-wrap{border-bottom:1px solid transparent}
+.mx .st-cols::after{content:none}
+.mx .st-rows{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.mx .st-rows li{display:grid;grid-template-columns:minmax(80px,38%) 1fr auto;align-items:center;gap:10px;font-size:13.5px}
+.mx .st-rn{color:#E7D9CC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx .st-rt{height:8px;border-radius:4px;background:#241D17;overflow:hidden}
+.mx .st-rb{display:block;height:100%;background:#C8964F;border-radius:4px}
+.mx .st-rv{font-family:var(--mono);font-size:12.5px;color:var(--fg);text-align:right;white-space:nowrap}
+.mx .st-rv small{color:var(--mtx);font-size:11px;margin-left:4px}
+.mx .st-empty{margin:12px 0 0;font-size:13px;color:var(--mtx)}
