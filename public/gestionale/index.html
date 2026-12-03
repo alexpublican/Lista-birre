@@ -149,7 +149,7 @@ function labelHTML(p){
   <div class="sm">${esc(TIPI_PROD[p.tipo]||"")}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · Lotto: ${esc(p.lotti)}`:""}</div>
   <div class="ex">${DATA_LBL[p.tipo]||"Prodotto il"}: ${fmtD(p.prodotta_il)} ${fmtT(p.prodotta_il)}</div>
   <div class="sm">Operatore: ${esc(opn)}</div>
-  <div class="sm">${p.allergeni?.length?"Allergeni: "+esc(p.allergeni.join(", ")):"Allergeni: nessuno dichiarato"}${p.tipo==="scongelato"?" · NON RICONGELARE":""}</div></div>`;
+  ${p.tipo==="scongelato"?`<div class="sm"><b>NON RICONGELARE</b></div>`:""}</div>`;
 }
 function printLabel(p, copie=1){ $("#print-area").innerHTML = Array(Math.max(1,copie)).fill(labelHTML(p)).join("");
   printWith("pl","@page{size:57mm 40mm;margin:0}"); }
