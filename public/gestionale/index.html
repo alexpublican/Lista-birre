@@ -119,16 +119,20 @@ let TOK=null;
 let sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{persistSession:false, autoRefreshToken:false}});
 
 const ALLERGENI = ["Glutine","Crostacei","Uova","Pesce","Arachidi","Soia","Latte","Frutta a guscio","Sedano","Senape","Sesamo","Solfiti","Lupini","Molluschi"];
-const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattuto", gelo:"Gelo", congelato:"Congelato", scongelato:"Scongelato"};
-const DATA_LBL = {fresco:"Prodotto il", sottovuoto:"Prodotto il", abbattuto:"Prodotto il", gelo:"Prodotto il", congelato:"Congelato il", scongelato:"Scongelato il"};
+const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattuto", gelo:"Gelo", congelato:"Congelato", scongelato:"Scongelato", aperto:"Aperto"};
+const DATA_LBL = {fresco:"Prodotto il", sottovuoto:"Prodotto il", abbattuto:"Prodotto il", gelo:"Prodotto il", congelato:"Congelato il", scongelato:"Scongelato il", aperto:"Aperto il"};
+const AREE_SALA = ["Bar","Cantina","Servizi igienici e spogliatoio"];
+const SALA_OK = ["home","sala","ricevimento","frigo","pulizie","segnala"];
+const isSala = () => S.op?.ruolo==="sala";
 // Ore di conservazione per tipo (null = non impostata nel pannello)
 function durataOre(prep, tipo){
   const g = v => v ? v*24 : null;
   return {fresco:prep.durata_ore, sottovuoto:prep.durata_sottovuoto_ore||null, abbattuto:prep.durata_abbattuto_ore||prep.durata_ore,
-    gelo:g(prep.durata_gelo_giorni), congelato:g(prep.durata_congelato_giorni), scongelato:Math.min(prep.durata_ore,24)}[tipo] ?? null;
+    gelo:g(prep.durata_gelo_giorni), congelato:g(prep.durata_congelato_giorni), scongelato:prep.durata_ore?Math.min(prep.durata_ore,24):24, aperto:prep.durata_ore}[tipo] || null;
 }
-const FREDDO = t => (t==="gelo"||t==="congelato") ? "a −18 °C" : "a +4 °C";
-function testoConserv(prep, tipo){ const h=durataOre(prep,tipo); return h? `${durTxt(h)} ${FREDDO(tipo)}` : null; }
+const FREDDO = (t,prep) => (t==="gelo"||t==="congelato") ? "a −18 °C" : prep?.conservazione_a==="ambiente" ? "a temperatura ambiente" : "a +4 °C";
+function testoConserv(prep, tipo){ const h=durataOre(prep,tipo); if(h) return `${durTxt(h)} ${FREDDO(tipo,prep)}`;
+  return tipo==="aperto" ? `${FREDDO(tipo,prep)}, secondo l'etichetta del produttore` : null; }
 const MERCI = {deperibile:{l:"Deperibili",max:7},pesce:{l:"Pesce",max:5},surgelato:{l:"Surgelati",max:-18},secco:{l:"Secco / ambiente",max:null}};
 const CONTROLLI_RIC = ["Merce corrispondente all'ordine","Etichette presenti e leggibili","Scadenze valide","Aspetto, colore e odore normali","Imballi integri, nessun segno di infestanti","Mezzo e trasportatore puliti"];
 
@@ -158,10 +162,11 @@ function printWith(cls, pageCss){$("#pagestyle").textContent=pageCss; document.b
   setTimeout(()=>{window.print(); setTimeout(()=>{document.body.classList.remove(cls); $("#pagestyle").textContent="";},300);},50);}
 function labelHTML(p){
   const opn = S.ops.find(o=>o.id===p.operatore_id)?.nome || "";
+  const sf = p.reparto==="sala" && p.tipo==="fresco";
   return `<div class="label-prev lbl"><div class="h"><span>BIRRERIA CASSINA</span><span>HACCP</span></div>
   <div class="nm">${esc(p.nome)}</div>
-  <div class="sm">${esc(TIPI_PROD[p.tipo]||"")}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · Lotto: ${esc(p.lotti)}`:""}</div>
-  <div class="ex">${DATA_LBL[p.tipo]||"Prodotto il"}: ${fmtD(p.prodotta_il)} ${fmtT(p.prodotta_il)}</div>
+  <div class="sm">${esc(sf?"Preparato":TIPI_PROD[p.tipo]||"")}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · Lotto: ${esc(p.lotti)}`:""}</div>
+  <div class="ex">${sf?"Preparato il":DATA_LBL[p.tipo]||"Prodotto il"}: ${fmtD(p.prodotta_il)} ${fmtT(p.prodotta_il)}</div>
   ${p.conservazione?`<div class="sm"><b>Conservazione: ${esc(p.conservazione)}</b></div>`:""}
   <div class="sm">Operatore: ${esc(opn)}</div>
   ${p.tipo==="scongelato"?`<div class="sm"><b>NON RICONGELARE</b></div>`:p.tipo==="congelato"?`<div class="sm"><b>Una volta scongelato non ricongelare</b></div>`:""}</div>`;
@@ -265,8 +270,9 @@ async function apriNC(origine, descrizione, extra={}){
 async function route(){
   closeModal();
   if(!S.op) return viewOperatore();
-  const [v, sub] = (location.hash.slice(1)||"home").split("/");
-  const views = {home:viewHome, produzione:()=>viewProduzione("cucina"), panini:()=>viewProduzione("panini"), ricevimento:viewRicevimento,
+  let [v, sub] = (location.hash.slice(1)||"home").split("/");
+  if(isSala() && !SALA_OK.includes(v)) v="home";
+  const views = {home:viewHome, produzione:()=>viewProduzione("cucina"), panini:()=>viewProduzione("panini"), sala:()=>viewProduzione("sala"), ricevimento:viewRicevimento,
     frigo:viewFrigo, pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
   try{ await (views[v]||viewHome)(); window.scrollTo(0,0);} catch(e){ console.error(e); }
 }
@@ -277,7 +283,7 @@ async function viewHome(){
   app.innerHTML = `<header class="top"><h1>Gestionale Cassina</h1><span class="op">${esc(S.op.nome)}</span>
   <button class="back" id="cambia">Cambia</button></header><div id="ban"></div><div class="muted" style="margin:0 2px 12px;text-transform:capitalize">${fmtDay(new Date())}</div>
   <div class="tiles" id="tiles"></div>
-  <div style="margin-top:16px"><button class="btn sec big" onclick="location.hash='#altro'">Altro ›</button></div>`;
+  ${isSala()?"":`<div style="margin-top:16px"><button class="btn sec big" onclick="location.hash='#altro'">Altro ›</button></div>`}`;
   $("#cambia").onclick=async()=>{ await esciSessione(); location.hash="#home"; viewOperatore(); };
   const [fr, nc, prodOggi, scad, pul] = await Promise.all([
     fridgeStatus(),
@@ -290,15 +296,17 @@ async function viewHome(){
   const inScad = prodOggi.filter(p=>p.stato==="attivo" && p.scade_il && new Date(p.scade_il)<=endDay());
   const cuc = prodOggi.filter(p=>p.reparto==="cucina" && new Date(p.prodotta_il)>=startDay()).length;
   const pan = prodOggi.filter(p=>p.reparto==="panini" && new Date(p.prodotta_il)>=startDay()).length;
+  const sal = prodOggi.filter(p=>p.reparto==="sala" && new Date(p.prodotta_il)>=startDay()).length;
   const scadute = scad.filter(s=>stScad(s)==="bad").length;
   const msgs=[];
   if(frBad.length) msgs.push(`<div class="banner bad">⚠ Frigo in allarme: ${frBad.map(f=>"n."+f.numero).join(", ")} — <a href="#frigo">apri</a></div>`);
   if(inScad.length) msgs.push(`<div class="banner warn">${inScad.length} preparazioni scadono oggi o sono scadute — <a href="#produzione">controlla</a></div>`);
   if(nc.length) msgs.push(`<div class="banner warn">${nc.length} non conformità aperte — <a href="#altro/nc">apri</a></div>`);
   if(scadute) msgs.push(`<div class="banner warn">${scadute} scadenze superate (manutenzioni, analisi…) — <a href="#altro/scadenze">apri</a></div>`);
+  if(isSala()) msgs.splice(frBad.length?1:0);
   if(!msgs.length) msgs.push(`<div class="banner ok">Tutto in ordine.</div>`);
   $("#ban").innerHTML=msgs.join("");
-  const tiles=[
+  let tiles=[
     {h:"#produzione",ic:"🍲",t:"Produzione cucina",s:`${cuc} etichette oggi`},
     {h:"#panini",ic:"🥪",t:"Panini",s:`${pan} registrati oggi`},
     {h:"#ricevimento",ic:"📦",t:"Ricevimento merci",s:"Controllo consegne"},
@@ -306,12 +314,15 @@ async function viewHome(){
     {h:"#pulizie",ic:"🧽",t:"Pulizie di oggi",s: pul.todo?`${pul.todo} da fare`:"Tutte fatte", cls: pul.todo?"":""},
     {h:"#segnala",ic:"🚨",t:"Segnala un problema",s:"Guasti, infestanti, prodotti"}
   ];
+  const tSala={h:"#sala",ic:"🏷️",t:"Etichette sala",s:`${sal} etichette oggi`};
+  if(isSala()) tiles=[tSala, ...tiles.filter(t=>["#frigo","#pulizie","#ricevimento","#segnala"].includes(t.h))];
+  else if(S.op.ruolo==="responsabile") tiles.splice(2,0,tSala);
   $("#tiles").innerHTML=tiles.map(t=>`<button class="tile ${t.cls||""}" onclick="location.hash='${t.h}'"><span class="ic">${t.ic}</span><span><div class="t">${t.t}</div><div class="s">${t.s}</div></span></button>`).join("");
 }
 
 // ====== PRODUZIONE / PANINI ======
 async function viewProduzione(reparto){
-  const titolo = reparto==="cucina"?"Produzione cucina":"Panini";
+  const titolo = {cucina:"Produzione cucina", panini:"Panini", sala:"Etichette sala"}[reparto];
   app.innerHTML = header(titolo)+`<div id="c"></div>`;
   const [preps, oggi] = await Promise.all([
     q(sb.from("preparazioni").select("*").eq("reparto",reparto).eq("attivo",true).order("ordine").order("nome")),
@@ -321,8 +332,8 @@ async function viewProduzione(reparto){
   const scaduteOra = attive.filter(p=>p.scade_il && new Date(p.scade_il)<new Date());
   $("#c").innerHTML = `
   ${scaduteOra.length?`<div class="banner bad">${scaduteOra.length} preparazioni scadute da eliminare (in fondo alla lista)</div>`:""}
-  <h2>${reparto==="cucina"?"Cosa hai preparato?":"Quali panini hai preparato?"}</h2>
-  ${preps.length?`<div class="grid-btns">${preps.map(p=>`<button class="pbtn" data-id="${p.id}">${esc(p.nome)}<small>${durTxt(p.durata_ore)}${p.durata_sottovuoto_ore?` · sottovuoto ${durTxt(p.durata_sottovuoto_ore)}`:""}</small></button>`).join("")}</div>`
+  <h2>${{cucina:"Cosa hai preparato?", panini:"Quali panini hai preparato?", sala:"Cosa hai aperto o preparato?"}[reparto]}</h2>
+  ${preps.length?`<div class="grid-btns">${preps.map(p=>`<button class="pbtn" data-id="${p.id}">${esc(p.nome)}<small>${p.durata_ore?durTxt(p.durata_ore):reparto==="sala"?(p.tipo_base==="aperto"?"aperto il":"preparato il"):""}${p.durata_sottovuoto_ore?` · sottovuoto ${durTxt(p.durata_sottovuoto_ore)}`:""}</small></button>`).join("")}</div>`
    :`<div class="hint">Nessuna voce. Il responsabile le aggiunge dal pannello operativo.</div>`}
   <h2>In frigo (attive)</h2>
   <div class="list">${attive.length? attive.sort((a,b)=>(a.scade_il?new Date(a.scade_il):Infinity)-(b.scade_il?new Date(b.scade_il):Infinity)).map(rowProd).join("") : `<div class="muted">Nessuna preparazione attiva.</div>`}</div>
@@ -346,11 +357,12 @@ async function azioneProd(act, p, reparto){
   toast(act==="consumato"?"Segnato come finito":"Segnato come buttato"); viewProduzione(reparto);
 }
 function nuovaProd(prep, reparto){
-  const tipi = ["fresco"]; if(prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina"){ tipi.push("abbattuto"); if(prep.durata_congelato_giorni) tipi.push("congelato"); tipi.push("scongelato"); }
-  const unita = reparto==="panini" ? ["pz"] : ["porz.","kg","vaschette","pz"];
-  let tipo="fresco", qta = reparto==="panini"?1:"", un=unita[0], copie=1;
+  const tipi = reparto==="sala" ? ["aperto","fresco"] : ["fresco"]; if(reparto!=="sala" && prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina"){ tipi.push("abbattuto"); if(prep.durata_congelato_giorni) tipi.push("congelato"); tipi.push("scongelato"); }
+  const unita = reparto==="panini" ? ["pz"] : reparto==="sala" ? ["pz","vasetti","sacchetti","vaschette"] : ["porz.","kg","vaschette","pz"];
+  let tipo = reparto==="sala" ? (prep.tipo_base||"aperto") : "fresco", qta = reparto==="cucina"?"":1, un=unita[0], copie=1;
   const m = modal(`<h3>${esc(prep.nome)}</h3>
-  <div class="field"><label>Tipo</label><div class="seg" id="tp">${tipi.map(t=>`<button data-v="${t}" class="${t===tipo?"on":""}">${TIPI_PROD[t]}</button>`).join("")}</div></div>
+  ${reparto==="sala"?`<div class="field"><label>Nome sull'etichetta</label><input id="nm" value="${esc(/altro/i.test(prep.nome)?"":prep.nome)}" placeholder="es. Maionese, Ketchup…"></div>`:""}
+  <div class="field"><label>Tipo</label><div class="seg" id="tp">${tipi.map(t=>`<button data-v="${t}" class="${t===tipo?"on":""}">${reparto==="sala"&&t==="fresco"?"Preparato / tagliato":TIPI_PROD[t]}</button>`).join("")}</div></div>
   <div class="field"><label>Quantità</label><div class="stepper"><button id="mn">−</button><input id="qt" inputmode="decimal" value="${qta}"><button id="pl">+</button>
   <select id="un" style="width:auto;padding:12px;border:2px solid var(--line);border-radius:12px">${unita.map(u=>`<option>${u}</option>`).join("")}</select></div></div>
   <div class="field"><label>Lotti materie prime (facoltativo)</label><input id="lt" placeholder="es. L2311 carne, L45 passata"></div>
@@ -358,7 +370,7 @@ function nuovaProd(prep, reparto){
   <div id="prev"></div>
   <div class="mfoot"><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva e stampa</button></div>`);
   const draft = ()=>{ const h = durataOre(prep, tipo);
-    const now=new Date(); return {nome:prep.nome, reparto, preparazione_id:prep.id, tipo, quantita: m.querySelector("#qt").value? Number(String(m.querySelector("#qt").value).replace(",",".")):null,
+    const now=new Date(); return {nome:(m.querySelector("#nm")?.value.trim())||prep.nome, reparto, preparazione_id:prep.id, tipo, quantita: m.querySelector("#qt").value? Number(String(m.querySelector("#qt").value).replace(",",".")):null,
       unita:m.querySelector("#un").value, lotti:m.querySelector("#lt").value.trim()||null, allergeni:prep.allergeni||[], prodotta_il:now.toISOString(),
       scade_il: h==null? null : new Date(now.getTime()+h*3600e3).toISOString(), conservazione: testoConserv(prep,tipo), operatore_id:S.op.id}; };
   const prev = ()=>{ m.querySelector("#prev").innerHTML = labelHTML(draft()); };
@@ -366,7 +378,7 @@ function nuovaProd(prep, reparto){
   const step=(id,d,min)=>{const i=m.querySelector(id); const v=Math.max(min,(Number(String(i.value).replace(",","."))||0)+d); i.value=v; prev();};
   m.querySelector("#mn").onclick=()=>step("#qt",-1,0); m.querySelector("#pl").onclick=()=>step("#qt",1,0);
   m.querySelector("#cm").onclick=()=>step("#cp",-1,1); m.querySelector("#cpp").onclick=()=>step("#cp",1,1);
-  ["#qt","#un","#lt"].forEach(s=>m.querySelector(s).oninput=prev);
+  ["#qt","#un","#lt","#nm"].forEach(s=>{ const e=m.querySelector(s); if(e) e.oninput=prev; });
   prev();
   m.querySelector("#x").onclick=closeModal;
   m.querySelector("#sv").onclick=async()=>{ const d=draft(); const [row]=await q(sb.from("produzioni").insert(d).select());
@@ -503,7 +515,7 @@ function lettura(a){
 // ====== PULIZIE ======
 async function puliziePending(){
   const [att, reg] = await Promise.all([
-    q(sb.from("pulizie_attivita").select("*").eq("attivo",true).order("ordine")),
+    q(sb.from("pulizie_attivita").select("*").eq("attivo",true).order("ordine")).then(a=>isSala()? a.filter(x=>AREE_SALA.includes(x.area)) : a),
     q(sb.from("pulizie_registro").select("*").gte("created_at", new Date(Date.now()-32*864e5).toISOString()).order("created_at",{ascending:false}))
   ]);
   const last={}; reg.forEach(r=>{ if(!last[r.attivita_id]) last[r.attivita_id]=r; });
@@ -648,12 +660,12 @@ function stScad(s){ if(!s.ultima_data) return "bad"; const p=prossima(s); if(p<s
 // ====== PANNELLO OPERATIVO (nascosto) ======
 const ADMIN = {
   preparazioni:{t:"Preparazioni e panini", order:["reparto","ordine","nome"], fields:[
-    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
-    {k:"durata_ore",l:"Conservazione fresco, a +4 °C (ore)",type:"number",req:1},{k:"durata_sottovuoto_ore",l:"Conservazione sottovuoto (ore, vuoto = non previsto)",type:"number"},
+    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini","sala"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
+    {k:"durata_ore",l:"Conservazione fresco / aperto (ore, vuoto = non indicata)",type:"number"},{k:"conservazione_a",l:"Si conserva",type:"select",opts:["frigo","ambiente"]},{k:"tipo_base",l:"Etichetta sala proposta (solo sala)",type:"select",opts:["aperto","fresco"]},{k:"durata_sottovuoto_ore",l:"Conservazione sottovuoto (ore, vuoto = non previsto)",type:"number"},
     {k:"durata_abbattuto_ore",l:"Conservazione abbattuto (ore, vuoto = come fresco)",type:"number"},
     {k:"durata_congelato_giorni",l:"Conservazione congelato, a −18 °C (giorni, vuoto = non si congela)",type:"number"},
     {k:"allergeni",l:"Allergeni",type:"allergeni"},{k:"note",l:"Note"},{k:"ordine",l:"Ordine in elenco",type:"number"},{k:"attivo",l:"Attivo",type:"bool"}],
-    line:r=>`${r.nome}`, sub:r=>`${r.reparto} · fresco ${r.durata_ore} h${r.durata_sottovuoto_ore?` · sottovuoto ${r.durata_sottovuoto_ore} h`:""}${r.durata_abbattuto_ore?` · abbattuto ${r.durata_abbattuto_ore} h`:""}${r.durata_congelato_giorni?` · congelato ${r.durata_congelato_giorni} gg`:""}${r.allergeni?.length?" · "+r.allergeni.join(", "):""}${r.attivo?"":" · disattivato"}`},
+    line:r=>`${r.nome}`, sub:r=>`${r.reparto}${r.durata_ore?` · ${r.durata_ore} h`:""}${r.conservazione_a==="ambiente"?" · ambiente":""}${r.durata_sottovuoto_ore?` · sottovuoto ${r.durata_sottovuoto_ore} h`:""}${r.durata_abbattuto_ore?` · abbattuto ${r.durata_abbattuto_ore} h`:""}${r.durata_congelato_giorni?` · congelato ${r.durata_congelato_giorni} gg`:""}${r.allergeni?.length?" · "+r.allergeni.join(", "):""}${r.attivo?"":" · disattivato"}`},
   apparecchi:{t:"Frigo e congelatori", order:["numero"], fields:[
     {k:"numero",l:"Numero",type:"number",req:1},{k:"nome",l:"Nome",req:1},{k:"zona",l:"Zona",req:1},{k:"contenuto",l:"Contenuto"},
     {k:"tipo",l:"Tipo",type:"select",opts:["frigo","congelatore","bevande"]},{k:"setpoint",l:"Valore impostato (°C)",type:"number",req:1},
