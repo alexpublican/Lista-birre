@@ -434,7 +434,8 @@ function nuovaProd(prep, reparto){
   <div class="field"><label>Tipo</label><div class="seg" id="tp">${tipi.map(t=>`<button data-v="${t}" class="${t===tipo?"on":""}">${reparto==="sala"&&t==="fresco"?"Preparato / tagliato":TIPI_PROD[t]}</button>`).join("")}</div></div>
   <div class="field"><label>Quantità</label><div class="stepper"><button id="mn">−</button><input id="qt" inputmode="decimal" value="${qta}"><button id="pl">+</button>
   <select id="un" style="width:auto;padding:12px;border:2px solid var(--line);border-radius:12px">${unita.map(u=>`<option>${u}</option>`).join("")}</select></div></div>
-  <div class="field"><label>Lotti materie prime (facoltativo)</label><input id="lt" placeholder="es. L2311 carne, L45 passata"></div>
+  <div class="field"><label>Lotti materie prime (facoltativo)</label><input id="lt" placeholder="es. L2311 carne, L45 passata">
+  <button class="btn sec sm" id="ltm" style="margin-top:8px">📦 Scegli dalle merci arrivate</button><div id="ltp"></div></div>
   <div class="field"><label>Etichette da stampare</label><div class="stepper"><button id="cm">−</button><input id="cp" value="1" inputmode="numeric"><button id="cpp">+</button></div></div>
   <div id="prev"></div>
   <div class="mfoot"><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva e stampa</button></div>`);
@@ -448,6 +449,7 @@ function nuovaProd(prep, reparto){
   m.querySelector("#mn").onclick=()=>step("#qt",-1,0); m.querySelector("#pl").onclick=()=>step("#qt",1,0);
   m.querySelector("#cm").onclick=()=>step("#cp",-1,1); m.querySelector("#cpp").onclick=()=>step("#cp",1,1);
   ["#qt","#un","#lt","#nm"].forEach(s=>{ const e=m.querySelector(s); if(e) e.oninput=prev; });
+  m.querySelector("#ltm").onclick=()=>sceltaLotti(m, prev);
   prev();
   m.querySelector("#x").onclick=closeModal;
   m.querySelector("#sv").onclick=async()=>{ const d=draft(); const [row]=await q(sb.from("produzioni").insert(d).select());
@@ -582,6 +584,38 @@ function lettura(a){
 }
 
 // ====== PULIZIE ======
+// Lotti dalle merci caricate nel ricevimento (ultimi 45 giorni)
+async function sceltaLotti(m, prev){
+  const box=m.querySelector("#ltp"), inp=m.querySelector("#lt");
+  if(box.innerHTML){ box.innerHTML=""; return; }
+  box.innerHTML=`<div class="muted" style="margin-top:8px">Carico…</div>`;
+  const [ric, forn] = await Promise.all([
+    q(sb.from("ricevimenti").select("created_at,ddt,prodotti,lotti,righe,fornitore_id,esito").gte("created_at",new Date(Date.now()-45*864e5).toISOString()).order("created_at",{ascending:false}).limit(200)),
+    q(sb.from("fornitori").select("id,ragione_sociale"))
+  ]);
+  const fn=id=>forn.find(f=>f.id===id)?.ragione_sociale||"";
+  const voci=[];
+  ric.filter(r=>r.esito!=="respinto").forEach(r=>{
+    const base={data:r.created_at, forn:fn(r.fornitore_id), ddt:r.ddt};
+    const righe=(Array.isArray(r.righe)?r.righe:[]).filter(x=>x&&x.prodotto);
+    if(righe.length) righe.forEach(x=>voci.push({...base, prodotto:x.prodotto, lotto:x.lotto||"", scad:x.scadenza||""}));
+    else if(r.prodotti) voci.push({...base, prodotto:r.prodotti, lotto:r.lotti||"", scad:""});
+  });
+  if(!voci.length){ box.innerHTML=`<div class="muted" style="margin-top:8px">Nessuna merce caricata negli ultimi 45 giorni.</div>`; return; }
+  const testo=v=> v.lotto? `${v.prodotto} ${/^l/i.test(v.lotto)?v.lotto:"lotto "+v.lotto}` : `${v.prodotto} (DDT ${v.ddt||"-"} del ${fmtD(v.data)})`;
+  box.innerHTML=`<input id="ltc" placeholder="Cerca prodotto o lotto…" style="margin-top:8px">
+    <div class="list" id="ltl" style="margin-top:8px;max-height:300px;overflow:auto"></div>`;
+  const draw=()=>{ const f=(box.querySelector("#ltc").value||"").toLowerCase(); const scelti=inp.value;
+    box.querySelector("#ltl").innerHTML=voci.map((v,i)=>({v,i})).filter(({v})=>!f||`${v.prodotto} ${v.lotto} ${v.forn}`.toLowerCase().includes(f)).slice(0,60).map(({v,i})=>{
+      const on=scelti.includes(testo(v));
+      return `<div class="row" data-i="${i}" style="cursor:pointer;padding:10px 12px;${on?"outline:2px solid var(--ok)":""}"><div class="grow"><div class="ti">${on?"✓ ":""}${esc(v.prodotto)}</div>
+      <div class="su">${v.lotto?`Lotto ${esc(v.lotto)}`:"lotto non indicato"} · ${fmtD(v.data)}${v.forn?` · ${esc(v.forn)}`:""}${v.scad?` · scad. ${esc(v.scad)}`:""}</div></div></div>`; }).join("")||`<div class="muted">Nessun risultato.</div>`;
+    box.querySelectorAll("#ltl .row").forEach(el=>el.onclick=()=>{ const t=testo(voci[el.dataset.i]);
+      let parti=inp.value.split(",").map(x=>x.trim()).filter(Boolean);
+      parti = parti.includes(t)? parti.filter(x=>x!==t) : [...parti,t];
+      inp.value=parti.join(", "); prev(); draw(); }); };
+  box.querySelector("#ltc").oninput=draw; draw();
+}
 async function puliziePending(){
   const [att, reg] = await Promise.all([
     q(sb.from("pulizie_attivita").select("*").eq("attivo",true).order("ordine")).then(a=>isSala()? a.filter(x=>AREE_SALA.includes(x.area)) : a),
