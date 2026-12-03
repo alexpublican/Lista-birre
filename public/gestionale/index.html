@@ -337,7 +337,7 @@ async function azioneProd(act, p, reparto){
   toast(act==="consumato"?"Segnato come finito":"Segnato come buttato"); viewProduzione(reparto);
 }
 function nuovaProd(prep, reparto){
-  const tipi = ["fresco"]; if(prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina") tipi.push("abbattuto","gelo","congelato","scongelato"); else tipi.push("gelo");
+  const tipi = ["fresco"]; if(prep.durata_sottovuoto_ore) tipi.push("sottovuoto"); if(reparto==="cucina") tipi.push("abbattuto","congelato","scongelato");
   const unita = reparto==="panini" ? ["pz"] : ["porz.","kg","vaschette","pz"];
   let tipo="fresco", qta = reparto==="panini"?1:"", un=unita[0], copie=1;
   const m = modal(`<h3>${esc(prep.nome)}</h3>
@@ -584,10 +584,10 @@ const ADMIN = {
   preparazioni:{t:"Preparazioni e panini", order:["reparto","ordine","nome"], fields:[
     {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
     {k:"durata_ore",l:"Conservazione fresco, a +4 °C (ore)",type:"number",req:1},{k:"durata_sottovuoto_ore",l:"Conservazione sottovuoto (ore, vuoto = non previsto)",type:"number"},
-    {k:"durata_abbattuto_ore",l:"Conservazione abbattuto (ore, vuoto = come fresco)",type:"number"},{k:"durata_gelo_giorni",l:"Conservazione gelo, a −18 °C (giorni)",type:"number"},
+    {k:"durata_abbattuto_ore",l:"Conservazione abbattuto (ore, vuoto = come fresco)",type:"number"},
     {k:"durata_congelato_giorni",l:"Conservazione congelato, a −18 °C (giorni)",type:"number"},
     {k:"allergeni",l:"Allergeni",type:"allergeni"},{k:"note",l:"Note"},{k:"ordine",l:"Ordine in elenco",type:"number"},{k:"attivo",l:"Attivo",type:"bool"}],
-    line:r=>`${r.nome}`, sub:r=>`${r.reparto} · fresco ${r.durata_ore} h${r.durata_sottovuoto_ore?` · sottovuoto ${r.durata_sottovuoto_ore} h`:""}${r.durata_abbattuto_ore?` · abbattuto ${r.durata_abbattuto_ore} h`:""}${r.durata_gelo_giorni?` · gelo ${r.durata_gelo_giorni} gg`:""}${r.durata_congelato_giorni?` · congelato ${r.durata_congelato_giorni} gg`:""}${r.allergeni?.length?" · "+r.allergeni.join(", "):""}${r.attivo?"":" · disattivato"}`},
+    line:r=>`${r.nome}`, sub:r=>`${r.reparto} · fresco ${r.durata_ore} h${r.durata_sottovuoto_ore?` · sottovuoto ${r.durata_sottovuoto_ore} h`:""}${r.durata_abbattuto_ore?` · abbattuto ${r.durata_abbattuto_ore} h`:""}${r.durata_congelato_giorni?` · congelato ${r.durata_congelato_giorni} gg`:""}${r.allergeni?.length?" · "+r.allergeni.join(", "):""}${r.attivo?"":" · disattivato"}`},
   apparecchi:{t:"Frigo e congelatori", order:["numero"], fields:[
     {k:"numero",l:"Numero",type:"number",req:1},{k:"nome",l:"Nome",req:1},{k:"zona",l:"Zona",req:1},{k:"contenuto",l:"Contenuto"},
     {k:"tipo",l:"Tipo",type:"select",opts:["frigo","congelatore","bevande"]},{k:"setpoint",l:"Valore impostato (°C)",type:"number",req:1},
