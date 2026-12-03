@@ -38,6 +38,11 @@ box-shadow:0 1px 3px #0002;display:flex;flex-direction:column;justify-content:sp
 .banner{border-radius:var(--r);padding:12px 16px;margin-bottom:14px;font-weight:600}
 .banner.bad{background:var(--badbg);color:var(--bad)} .banner.warn{background:var(--warnbg);color:var(--warn)} .banner.ok{background:var(--okbg);color:var(--ok)}
 .banner a{color:inherit}
+#ptr{position:fixed;left:50%;top:0;transform:translate(-50%,-60px);z-index:50;width:44px;height:44px;border-radius:50%;background:var(--card);
+box-shadow:0 2px 8px #0003;display:grid;place-items:center;font-size:22px;color:var(--brand);pointer-events:none;opacity:0}
+#ptr.go{color:var(--ok)} #ptr.spin{animation:ptrs .8s linear infinite}
+@keyframes ptrs{to{transform:translate(-50%,16px) rotate(360deg)}}
+
 .gear{border:0;background:transparent;width:40px;height:40px;border-radius:50%;font-size:22px;color:var(--mute);cursor:pointer;line-height:1}
 .gear:active{background:var(--card)}
 .avvisi{display:block;width:100%;border:0;text-align:left;border-radius:var(--r);padding:14px 16px;margin-bottom:14px;background:var(--card);box-shadow:0 1px 3px #0002;cursor:pointer}
@@ -287,6 +292,22 @@ async function route(){
   try{ await (views[v]||viewHome)(); window.scrollTo(0,0);} catch(e){ console.error(e); }
 }
 window.addEventListener("hashchange", route);
+
+// ====== TIRA GIÙ PER AGGIORNARE ======
+(function(){
+  const el=document.createElement("div"); el.id="ptr"; el.textContent="↻"; document.body.appendChild(el);
+  const SOGLIA=80; let y0=null, dy=0, busy=false;
+  const set=(d)=>{ const t=Math.min(d,120); el.style.opacity=Math.min(1,t/SOGLIA); el.style.transform=`translate(-50%,${t*0.6-44}px) rotate(${t*3}deg)`; el.classList.toggle("go",t>=SOGLIA); };
+  const reset=()=>{ el.classList.remove("spin","go"); el.style.transition="transform .2s,opacity .2s"; el.style.opacity=0; el.style.transform="translate(-50%,-60px)"; setTimeout(()=>el.style.transition="",220); };
+  addEventListener("touchstart",e=>{ if(busy||window.scrollY>0||$("#mbg")||e.touches.length>1) return y0=null; y0=e.touches[0].clientY; dy=0; },{passive:true});
+  addEventListener("touchmove",e=>{ if(y0==null) return; dy=e.touches[0].clientY-y0; if(dy<=0||window.scrollY>0){ y0=null; return reset(); } set(dy); },{passive:true});
+  addEventListener("touchend",async()=>{ if(y0==null) return; y0=null;
+    if(dy<SOGLIA) return reset();
+    busy=true; el.style.opacity=1; el.style.transform=""; el.classList.add("spin");
+    try{ if(S.op) await caricaOps(); await route(); }catch(e){}
+    busy=false; reset(); });
+})();
+
 
 // ====== HOME ======
 async function viewHome(){
