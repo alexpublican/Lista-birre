@@ -334,7 +334,7 @@ async function viewHome(){
     {h:"#panini",ic:"🥪",t:"Produzione panini",s:`${pan} registrati oggi`},
     {h:"#ricevimento",ic:"📦",t:"Ricevimento merci",s:"Controllo consegne"},
     {h:"#frigo",ic:"🌡️",t:"Frigo",s: frBad.length?`${frBad.length} in allarme`: frWarn.length?`${frWarn.length} da controllare`: frNone.length?`${frNone.length} senza lettura recente`:"Tutti a posto", cls: frBad.length?"alert":frWarn.length?"att":""},
-    {h:"#pulizie",ic:"🧽",t:"Pulizie di oggi",s: pul.todo?`${pul.todo} da fare`:"Tutte fatte", cls: pul.todo?"":""},
+    {h:"#pulizie",ic:"🧽",t:"Pulizie di oggi",s: pul.todo?`${pul.todo} da fare${pul.scadute.length?` · ${pul.scadute.length} in ritardo`:""}`:"Tutte fatte", cls: pul.scadute.length?"att":""},
     {h:"#segnala",ic:"🚨",t:"Segnala un problema",s:"Guasti, infestanti, prodotti"}
   ];
   const tSala={h:"#sala",ic:"🏷️",t:"Etichette sala",s:`${sal} etichette oggi`};
@@ -349,6 +349,8 @@ async function raccogliAvvisi(){
   const fr = await fridgeStatus();
   fr.filter(f=>f.lv==="bad").forEach(f=>add("bad","🌡️",`Frigo n.${f.numero} in allarme`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
   fr.filter(f=>f.lv==="warn").forEach(f=>add("warn","🌡️",`Frigo n.${f.numero} da controllare`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
+  const pul = await puliziePending();
+  pul.scadute.forEach(i=>add("warn","🧽",`Pulizia in ritardo: ${i.descrizione}`,`${i.area} · ${i.frequenza} · ultima volta ${fmtDT(i.last.created_at)}`,"#pulizie"));
   if(sala) return out;
   const [prod, nc, scad, ops] = await Promise.all([
     q(sb.from("produzioni").select("id,nome,reparto,scade_il").eq("stato","attivo").lte("scade_il",endDay().toISOString())),
@@ -616,17 +618,27 @@ async function sceltaLotti(m, prev){
       inp.value=parti.join(", "); prev(); draw(); }); };
   box.querySelector("#ltc").oninput=draw; draw();
 }
+// Giornata lavorativa: inizia alle 5:00 (il locale chiude dopo mezzanotte)
+const ORA_GIORNATA = 5;
+const inizioGiornata = (d=new Date()) => { const x=new Date(d); if(x.getHours()<ORA_GIORNATA) x.setDate(x.getDate()-1); x.setHours(ORA_GIORNATA,0,0,0); return x; };
+// Aree di pulizia per ruolo: sala vede solo le sue, cucina tutte le altre, il responsabile tutto
+const areaMia = a => S.op?.ruolo==="sala" ? AREE_SALA.includes(a.area) : S.op?.ruolo==="cucina" ? !AREE_SALA.includes(a.area) : true;
 async function puliziePending(){
   const [att, reg] = await Promise.all([
-    q(sb.from("pulizie_attivita").select("*").eq("attivo",true).order("ordine")).then(a=>isSala()? a.filter(x=>AREE_SALA.includes(x.area)) : a),
-    q(sb.from("pulizie_registro").select("*").gte("created_at", new Date(Date.now()-32*864e5).toISOString()).order("created_at",{ascending:false}))
+    q(sb.from("pulizie_attivita").select("*").eq("attivo",true).order("ordine")).then(a=>a.filter(areaMia)),
+    q(sb.from("pulizie_registro").select("*").gte("created_at", new Date(Date.now()-40*864e5).toISOString()).order("created_at",{ascending:false}))
   ]);
   const last={}; reg.forEach(r=>{ if(!last[r.attivita_id]) last[r.attivita_id]=r; });
   const giorni={giornaliera:1, settimanale:7, mensile:30};
-  const items = att.map(a=>{ const l=last[a.id]; const fattaOggi = l && new Date(l.created_at)>=startDay();
-    const dovuta = !l || (a.frequenza==="giornaliera" ? !fattaOggi : (Date.now()-new Date(l.created_at))/864e5 >= giorni[a.frequenza]);
-    return {...a, last:l, fattaOggi, dovuta}; });
-  return {items, todo: items.filter(i=>i.dovuta).length};
+  const oggi=inizioGiornata(), ieri=new Date(oggi.getTime()-864e5);
+  const items = att.map(a=>{ const l=last[a.id], t=l?new Date(l.created_at):null;
+    const fattaOggi = !!t && t>=oggi;
+    const gg = t ? (oggi-inizioGiornata(t))/864e5 : null;   // giornate passate dall'ultima volta
+    const dovuta = !l || (a.frequenza==="giornaliera" ? !fattaOggi : gg >= giorni[a.frequenza]);
+    // scaduta = non fatta entro la sua scadenza (le giornaliere: saltata ieri; le altre: oltre il periodo)
+    const scaduta = !!l && (a.frequenza==="giornaliera" ? t<ieri : gg > giorni[a.frequenza]);
+    return {...a, last:l, fattaOggi, dovuta, scaduta}; });
+  return {items, todo: items.filter(i=>i.dovuta).length, scadute: items.filter(i=>i.scaduta)};
 }
 async function viewPulizie(){
   app.innerHTML = header("Pulizie di oggi")+`<div id="c"></div>`;
@@ -635,7 +647,7 @@ async function viewPulizie(){
   const aree=[...new Set(vis.map(i=>i.area))];
   $("#c").innerHTML = vis.length? aree.map(z=>`<h2>${esc(z)}</h2><div class="list">${vis.filter(i=>i.area===z).map(i=>`
     <div class="row"><div class="grow"><div class="ti">${esc(i.descrizione)}</div>
-    <div class="su">${esc(i.frequenza)}${i.prodotto?` · ${esc(i.prodotto)}`:""}${i.dosaggio?` (${esc(i.dosaggio)})`:""}${i.metodo?` · ${esc(i.metodo)}`:""}</div></div>
+    <div class="su">${i.scaduta?`<span class="chip bad">in ritardo</span> `:""}${esc(i.frequenza)}${i.prodotto?` · ${esc(i.prodotto)}`:""}${i.dosaggio?` (${esc(i.dosaggio)})`:""}${i.metodo?` · ${esc(i.metodo)}`:""}</div></div>
     ${i.fattaOggi? `<span class="chip ok">✓ ${fmtT(i.last.created_at)} ${esc(S.ops.find(o=>o.id===i.last.operatore_id)?.nome||"")}</span>` : `<button class="btn ok sm" data-id="${i.id}">Fatto</button>`}</div>`).join("")}</div>`).join("")
     : `<div class="hint">Nessuna pulizia prevista oggi.</div>`;
   app.querySelectorAll("[data-id]").forEach(b=>b.onclick=async()=>{ await q(sb.from("pulizie_registro").insert({attivita_id:b.dataset.id, operatore_id:S.op.id})); toast("Fatto"); viewPulizie(); });
