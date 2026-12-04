@@ -518,11 +518,14 @@ function nuovaProd(prep, reparto){
 async function viewRicevimento(){
   const forn = await q(sb.from("fornitori").select("*").eq("stato","approvato").order("ragione_sociale"));
   let merce="deperibile"; const ctr={}; CONTROLLI_RIC.forEach(c=>ctr[c]=true);
-  let fotoPath=null, righe=[];
+  let pagine=[], righe=[];   // pagine = [{id, b64}] foto del documento (anche più pagine)
   app.innerHTML = header("Ricevimento merci")+`
   <div class="row" style="display:block;margin-bottom:6px">
     <button class="btn big" id="fotoBtn">📷 Fotografa bolla o fattura</button>
     <input type="file" id="fotoIn" accept="image/*" capture="environment" style="display:none">
+    <input type="file" id="fotoGal" accept="image/*" multiple style="display:none">
+    <div id="pagBox" style="margin-top:10px"></div>
+    <button class="btn sec sm" id="galBtn" style="margin-top:8px">🖼 Scegli dalla galleria (anche più pagine)</button>
     <div class="muted" style="font-size:14px;margin-top:8px">L'app legge fornitore, numero, prodotti e lotti. Controlla sempre prima di salvare.</div>
     <div id="fotoOut"></div>
   </div>
@@ -553,25 +556,46 @@ async function viewRicevimento(){
     if(MERCI[merce].max!==null && ($("#te").value===""||$("#te").value==="-")) return toast("Inserisci la temperatura",true);
     { const n=Number($("#te").value.replace(",",".")); if(merce==="surgelato" && n>0 && confirm(`Hai scritto +${n} °C per dei surgelati.\n\nOK = era −${n} °C (segno meno dimenticato)\nAnnulla = è davvero +${n} °C`)) $("#te").value="-"+$("#te").value; }
     const rec={fornitore_id:$("#fo").value, tipo_merce:merce, temperatura: $("#te").value? Number($("#te").value.replace(",",".")):null, ddt:$("#dd").value||null,
-      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:fotoPath, righe};
+      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:pagine.length? pagine.map(x=>x.id).join(",") : null, righe};
     await q(sb.from("ricevimenti").insert(rec));
     if(esito==="respinto"){ const f=forn.find(x=>x.id===rec.fornitore_id);
       const motivi=[...Object.entries(ctr).filter(([k,v])=>!v).map(([k])=>k), tempOk()===false?`temperatura ${rec.temperatura} °C`:null].filter(Boolean);
       await apriNC("Ricevimento merci", `Merce respinta da ${f?.ragione_sociale||"fornitore"} (DDT ${rec.ddt||"-"}): ${motivi.join("; ")||rec.note||"vedi note"}. Se resta in locale: area "PRODOTTI NON CONFORMI".`); }
     toast(esito==="accettato"?"Merce accettata":"Merce respinta: aperta non conformità"); location.hash="#home"; };
   $("#ac").onclick=()=>save("accettato"); $("#rs").onclick=()=>save("respinto");
-  $("#fotoBtn").onclick=()=>$("#fotoIn").click();
-  $("#fotoIn").onchange=async e=>{
-    const file=e.target.files?.[0]; if(!file) return; e.target.value="";
-    const out=$("#fotoOut"); out.innerHTML=`<div class="banner warn" style="margin-top:10px">Sto leggendo il documento…</div>`; $("#fotoBtn").disabled=true;
+  const MAXP=6;
+  const disegnaPagine=()=>{ const box=$("#pagBox");
+    $("#fotoBtn").textContent = pagine.length? "➕ Fotografa un'altra pagina" : "📷 Fotografa bolla o fattura";
+    box.innerHTML = pagine.length? `<div style="display:flex;gap:8px;flex-wrap:wrap">${pagine.map((x,i)=>`<div style="position:relative">
+      <img src="data:image/jpeg;base64,${x.b64}" data-pv="${i}" style="width:70px;height:92px;object-fit:cover;border-radius:8px;border:2px solid var(--line);cursor:pointer">
+      <span style="position:absolute;left:4px;bottom:4px;background:#000a;color:#fff;font-size:12px;border-radius:6px;padding:0 5px">${i+1}</span>
+      <button data-rm="${i}" style="position:absolute;top:-8px;right:-8px;width:28px;height:28px;border-radius:50%;border:0;background:var(--bad);color:#fff;font-weight:700">✕</button></div>`).join("")}</div>
+      <div class="muted" style="font-size:13px;margin-top:4px">${pagine.length} ${pagine.length===1?"pagina":"pagine"} · se il documento continua, fotografa la pagina successiva</div>` : "";
+    box.querySelectorAll("[data-pv]").forEach(im=>im.onclick=()=>modal(`<h3>Pagina ${Number(im.dataset.pv)+1}</h3><img src="${im.src}" style="width:100%;border-radius:12px"><div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`));
+    box.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ const [tolta]=pagine.splice(Number(b.dataset.rm),1);
+      sb.from("documenti").delete().eq("id",tolta.id).then(()=>{}); disegnaPagine(); if(pagine.length) leggi(); else $("#fotoOut").innerHTML=""; });
+  };
+  const aggiungi=async files=>{
+    files=[...files].slice(0, MAXP-pagine.length); if(!files.length) return toast(`Massimo ${MAXP} pagine`,true);
+    const out=$("#fotoOut"); out.innerHTML=`<div class="banner warn" style="margin-top:10px">Salvo la foto…</div>`;
+    $("#fotoBtn").disabled=true; $("#galBtn").disabled=true;
     try{
-      const blob=await rimpicciolisci(file);
-      const b64=await aBase64(blob);
-      const {data:doc,error:upErr}=await sb.from("documenti").insert({mime:"image/jpeg", dati:b64}).select("id").single();
-      if(upErr) throw new Error("Foto non salvata: "+upErr.message);
-      fotoPath=doc.id;
+      for(const f of files){
+        const b64=await aBase64(await rimpicciolisci(f));
+        const {data:doc,error:upErr}=await sb.from("documenti").insert({mime:"image/jpeg", dati:b64}).select("id").single();
+        if(upErr) throw new Error("Foto non salvata: "+upErr.message);
+        pagine.push({id:doc.id, b64}); disegnaPagine();
+      }
+      await leggi();
+    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)}${pagine.length?" Le foto già fatte sono salvate.":""} Compila a mano.</div>`; }
+    finally{ $("#fotoBtn").disabled=false; $("#galBtn").disabled=false; }
+  };
+  // Rilegge tutte le pagine insieme, così il documento è letto per intero
+  const leggi=async()=>{
+    const out=$("#fotoOut"); out.innerHTML=`<div class="banner warn" style="margin-top:10px">Sto leggendo il documento${pagine.length>1?` (${pagine.length} pagine)`:""}…</div>`;
+    try{
       const res=await fetch("/api/gestionale/leggi-documento",{method:"POST",headers:{"Content-Type":"application/json","x-gc-token":TOK||""},
-        body:JSON.stringify({image:b64, mime:"image/jpeg"})});
+        body:JSON.stringify({images:pagine.map(x=>({image:x.b64, mime:"image/jpeg"}))})});
       const d=await res.json().catch(()=>({}));
       if(!res.ok) throw new Error(d.detail||"Lettura non riuscita");
       if(d.leggibile===false) { out.innerHTML=`<div class="banner warn" style="margin-top:10px">Foto salvata, ma il documento non si legge bene: compila a mano o rifai la foto.</div>`; return; }
@@ -586,14 +610,17 @@ async function viewRicevimento(){
       let fHtml="";
       if(match){ $("#fo").value=match.id; fHtml=`<span class="chip ok">Fornitore: ${esc(match.ragione_sociale)}</span>`; }
       else if(d.fornitore){ fHtml=`<div class="banner warn" style="margin-top:8px">Fornitore non in elenco: <b>${esc(d.fornitore)}</b> <button class="btn sm" id="addF">Aggiungi e seleziona</button></div>`; }
-      out.innerHTML=`<div class="banner ok" style="margin-top:10px">Documento letto: controlla i campi qui sotto.</div>${fHtml}
+      out.innerHTML=`<div class="banner ok" style="margin-top:10px">Documento letto${pagine.length>1?` (${pagine.length} pagine)`:""}: controlla i campi qui sotto.</div>${fHtml}
         ${righe.length?`<div style="margin-top:8px">${tab(["Prodotto","Q.tà","Lotto","Scadenza"], righe.map(r=>[r.prodotto, [r.quantita,r.unita].filter(Boolean).join(" "), r.lotto||"", r.scadenza||""]))}</div>`:""}`;
       $("#addF")?.addEventListener("click",async()=>{ const [nuovo]=await q(sb.from("fornitori").insert({ragione_sociale:d.fornitore, stato:"approvato", prodotti: righe.slice(0,5).map(r=>r.prodotto).join(", ")||null}).select());
         forn.push(nuovo); $("#fo").insertAdjacentHTML("beforeend",`<option value="${nuovo.id}">${esc(nuovo.ragione_sociale)}</option>`); $("#fo").value=nuovo.id;
         $("#addF").closest(".banner").outerHTML=`<span class="chip ok">Fornitore aggiunto: ${esc(nuovo.ragione_sociale)}</span>`; toast("Fornitore aggiunto: completa la scheda dal pannello"); });
-    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)}${fotoPath?" La foto è comunque salvata.":""} Compila a mano.</div>`; }
-    finally{ $("#fotoBtn").disabled=false; }
+    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)} Le foto sono salvate: compila a mano.</div>`; }
   };
+  $("#fotoBtn").onclick=()=>$("#fotoIn").click();
+  $("#galBtn").onclick=()=>$("#fotoGal").click();
+  $("#fotoIn").onchange=e=>{ const f=[...e.target.files]; e.target.value=""; aggiungi(f); };
+  $("#fotoGal").onchange=e=>{ const f=[...e.target.files]; e.target.value=""; aggiungi(f); };
 }
 // Foto più leggera (max 1800 px, JPEG) per salvarla e leggerla più in fretta
 async function rimpicciolisci(file){
@@ -605,9 +632,11 @@ async function rimpicciolisci(file){
 }
 const aBase64 = blob => new Promise(ok=>{const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]); r.readAsDataURL(blob);});
 async function vediFoto(path){
-  const {data,error}=await sb.from("documenti").select("mime,dati").eq("id",path).single();
-  if(error||!data) return toast("Foto non disponibile",true);
-  modal(`<h3>Documento</h3><img src="data:${esc(data.mime)};base64,${esc(data.dati)}" style="width:100%;border-radius:12px;background:#fff"><div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`);
+  const ids=String(path).split(",").filter(Boolean);
+  const {data,error}=await sb.from("documenti").select("id,mime,dati").in("id",ids);
+  if(error||!data?.length) return toast("Foto non disponibile",true);
+  const pag=ids.map(id=>data.find(x=>x.id===id)).filter(Boolean);
+  modal(`<h3>Documento${pag.length>1?` · ${pag.length} pagine`:""}</h3>${pag.map((x,i)=>`${pag.length>1?`<div class="muted" style="margin:8px 0 4px">Pagina ${i+1}</div>`:""}<img src="data:${esc(x.mime)};base64,${esc(x.dati)}" style="width:100%;border-radius:12px;background:#fff">`).join("")}<div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`);
 }
 
 // ====== FRIGO ======
@@ -941,7 +970,7 @@ function legaElimina(root, table, righe, descr, dopo){
     if(!confirm(`Eliminare definitivamente dallo storico?\n\n${descr(r)}`)) return;
     const {error}=await sb.from(table).delete().eq("id",r.id);
     if(error) return toast("Non eliminato: "+error.message,true);
-    if(table==="ricevimenti" && r.foto_path) await sb.from("documenti").delete().eq("id",r.foto_path);
+    if(table==="ricevimenti" && r.foto_path) await sb.from("documenti").delete().in("id",String(r.foto_path).split(",").filter(Boolean));
     toast("Eliminato"); dopo(); });
 }
 function prossima(s){ if(!s.ultima_data) return new Date(0); const d=new Date(s.ultima_data+"T00:00:00"); d.setDate(d.getDate()+s.frequenza_giorni); return d; }

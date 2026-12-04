@@ -9,6 +9,8 @@ const GEST_URL = "https://cbpnoaxlzlhmbgmwvkcg.supabase.co";
 const GEST_KEY = "sb_publishable_1_y2r-vWA9EAgZ3oLpRMCA_zaOe9pS4"; // chiave pubblica, non segreta
 const DEFAULT_MODEL = "gemini-3-flash-preview";
 const MAX_BASE64 = 8 * 1024 * 1024;
+const MAX_PAGINE = 6;
+const MAX_TOTALE = 18 * 1024 * 1024;
 
 const SYSTEM =
   "Leggi la foto di un documento di consegna merce italiano (DDT, bolla di accompagnamento o fattura) " +
@@ -28,10 +30,19 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
     await chiSono(req);
 
     if (!env.GEMINI_API_KEY) throw new HttpError(503, "Lettura automatica non configurata (manca GEMINI_API_KEY)");
-    const body = (await req.json().catch(() => null)) as { image?: unknown; mime?: unknown } | null;
-    const image = typeof body?.image === "string" ? body.image : "";
-    const mime = typeof body?.mime === "string" && /^image\/(jpeg|png|webp)$/.test(body.mime) ? body.mime : "image/jpeg";
-    if (!image || image.length > MAX_BASE64) throw new HttpError(422, "Foto mancante o troppo grande");
+    // Una o più pagine dello stesso documento
+    const body = (await req.json().catch(() => null)) as { image?: unknown; mime?: unknown; images?: unknown } | null;
+    const okMime = (m: unknown) => (typeof m === "string" && /^image\/(jpeg|png|webp)$/.test(m) ? m : "image/jpeg");
+    const pagine: { data: string; mime: string }[] = Array.isArray(body?.images)
+      ? (body!.images as { image?: unknown; mime?: unknown }[])
+          .filter((x) => x && typeof x.image === "string" && x.image)
+          .map((x) => ({ data: x.image as string, mime: okMime(x.mime) }))
+      : typeof body?.image === "string" && body.image
+        ? [{ data: body.image, mime: okMime(body?.mime) }]
+        : [];
+    const totale = pagine.reduce((n, p) => n + p.data.length, 0);
+    if (!pagine.length || pagine.length > MAX_PAGINE || pagine.some((p) => p.data.length > MAX_BASE64) || totale > MAX_TOTALE)
+      throw new HttpError(422, "Foto mancanti o troppo grandi");
 
     const model = env.GEMINI_MODEL || DEFAULT_MODEL;
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -39,7 +50,12 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
       headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data: image } }, { text: "Estrai i dati del documento." }] }],
+        contents: [{ role: "user", parts: [
+          ...pagine.map((p) => ({ inline_data: { mime_type: p.mime, data: p.data } })),
+          { text: pagine.length > 1
+              ? `Sono ${pagine.length} pagine dello stesso documento, in ordine: estrai i dati del documento intero, con le righe di tutte le pagine.`
+              : "Estrai i dati del documento." },
+        ] }],
         generationConfig: { responseMimeType: "application/json" },
       }),
       signal: AbortSignal.timeout(45_000),
