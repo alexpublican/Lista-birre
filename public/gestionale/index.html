@@ -680,7 +680,9 @@ async function viewAltro(sub){
     const load=async()=>{ const d=new Date($("#dt").value+"T00:00:00"); const a=startDay(d).toISOString(), b=endDay(d).toISOString();
       if(sub==="registro"){ const r=await q(sb.from("produzioni").select("*").gte("prodotta_il",a).lte("prodotta_il",b).order("prodotta_il"));
         $("#out").innerHTML = `<h2>Registro produzioni — ${fmtD(d)}</h2>`+tab(["Ora","Reparto","Preparazione","Tipo","Q.tà","Lotti","Scadenza interna","Operatore","Esito"],
-          r.map(p=>[fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",opName(p.operatore_id),p.stato]));}
+          r.map(p=>[fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",opName(p.operatore_id),p.stato]),
+          S.op.ruolo==="responsabile"? i=>delBtn(r[i].id) : null);
+        legaElimina($("#out"),"produzioni",r,p=>`${p.nome} — ${fmtDT(p.prodotta_il)}`,load);}
       if(sub==="temperature"){ const [ap,r]=await Promise.all([q(sb.from("apparecchi").select("*")), q(sb.from("letture").select("*").gte("created_at",a).lte("created_at",b).order("created_at"))]);
         $("#out").innerHTML = `<h2>Temperature — ${fmtD(d)}</h2>`+tab(["Ora","Apparecchio","°C","Esito","Origine","Operatore"],
           r.map(l=>{const x=ap.find(z=>z.id===l.apparecchio_id)||{}; return [fmtT(l.created_at),`n.${x.numero} ${x.nome}`,l.valore,x.id?livelloNome(x,l.valore):"",l.origine,opName(l.operatore_id)];}));}
@@ -691,9 +693,11 @@ async function viewAltro(sub){
   }
   if(sub==="ricevimenti"){ const [fo,r]=await Promise.all([q(sb.from("fornitori").select("id,ragione_sociale")), q(sb.from("ricevimenti").select("*").order("created_at",{ascending:false}).limit(100))]);
     c.innerHTML=`<div class="noprint" style="margin-bottom:10px"><button class="btn sm sec" onclick="printDoc()">🖨 Stampa / PDF</button></div>`+tab(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"],
-      r.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l,x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)]))
+      r.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l,x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)]),
+      S.op.ruolo==="responsabile"? i=>delBtn(r[i].id) : null)
       +(r.some(x=>x.foto_path)?`<h2 class="noprint">Foto dei documenti</h2><div class="list noprint">${r.filter(x=>x.foto_path).map(x=>`<div class="row"><div class="grow"><div class="ti">${esc(fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"")}</div><div class="su">${fmtDT(x.created_at)} · ${esc(x.ddt||"")}</div></div><button class="btn sm sec" data-foto="${esc(x.foto_path)}">📄 Vedi</button></div>`).join("")}</div>`:"");
-    c.querySelectorAll("[data-foto]").forEach(b=>b.onclick=()=>vediFoto(b.dataset.foto)); return; }
+    c.querySelectorAll("[data-foto]").forEach(b=>b.onclick=()=>vediFoto(b.dataset.foto));
+    legaElimina(c,"ricevimenti",r,x=>`${fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"Consegna"} — ${fmtDT(x.created_at)}${x.prodotti?` — ${x.prodotti}`:""}`,()=>viewAltro("ricevimenti")); return; }
   if(sub==="nc"){ const r=await q(sb.from("non_conformita").select("*").order("created_at",{ascending:false}).limit(200));
     const resp = S.op.ruolo==="responsabile";
     c.innerHTML = `<div class="list">${r.map(n=>`<div class="row"><div class="grow"><div class="ti">${esc(n.origine)} <span class="chip ${n.stato==="chiusa"?"ok":"bad"}">${n.stato}</span></div>
@@ -755,8 +759,18 @@ async function viewAltro(sub){
     return; }
 }
 const opName = id => S.ops.find(o=>o.id===id)?.nome || "";
-function tab(head, rows){ return `<div style="overflow:auto"><table class="t"><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr>
-  ${rows.length? rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="muted">Nessun dato</td></tr>`}</table></div>`; }
+function tab(head, rows, act){ return `<div style="overflow:auto"><table class="t"><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}${act?`<th class="noprint"></th>`:""}</tr>
+  ${rows.length? rows.map((r,i)=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join("")}${act?`<td class="noprint">${act(i)}</td>`:""}</tr>`).join("") : `<tr><td colspan="${head.length}" class="muted">Nessun dato</td></tr>`}</table></div>`; }
+// Eliminazione dagli storici: solo responsabile, con conferma
+const delBtn = id => `<button class="btn sm bad" data-del="${esc(id)}" title="Elimina" style="min-height:34px;padding:4px 10px">🗑</button>`;
+function legaElimina(root, table, righe, descr, dopo){
+  root.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{ const r=righe.find(x=>x.id===b.dataset.del); if(!r) return;
+    if(!confirm(`Eliminare definitivamente dallo storico?\n\n${descr(r)}`)) return;
+    const {error}=await sb.from(table).delete().eq("id",r.id);
+    if(error) return toast("Non eliminato: "+error.message,true);
+    if(table==="ricevimenti" && r.foto_path) await sb.from("documenti").delete().eq("id",r.foto_path);
+    toast("Eliminato"); dopo(); });
+}
 function prossima(s){ if(!s.ultima_data) return new Date(0); const d=new Date(s.ultima_data+"T00:00:00"); d.setDate(d.getDate()+s.frequenza_giorni); return d; }
 function stScad(s){ if(!s.ultima_data) return "bad"; const p=prossima(s); if(p<startDay()) return "bad"; if(p-Date.now()<14*864e5) return "warn"; return "ok"; }
 
