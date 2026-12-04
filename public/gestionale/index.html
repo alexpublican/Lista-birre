@@ -485,7 +485,7 @@ async function viewRicevimento(){
   <div class="field"><label>Fornitore</label><select id="fo"><option value="">— scegli —</option>${forn.map(f=>`<option value="${f.id}">${esc(f.ragione_sociale)}</option>`).join("")}</select>
   ${forn.length?"":`<div class="muted" style="margin-top:6px">Nessun fornitore approvato: si aggiungono dal pannello.</div>`}</div>
   <div class="field"><label>Tipo di merce</label><div class="seg" id="mr">${Object.entries(MERCI).map(([k,v])=>`<button data-v="${k}" class="${k===merce?"on":""}">${v.l}</button>`).join("")}</div></div>
-  <div class="field" id="tf"><label>Temperatura misurata (°C)</label><input id="te" inputmode="decimal" placeholder="es. 3.5"><div id="tst" style="margin-top:6px"></div></div>
+  <div class="field" id="tf"><label>Temperatura misurata (°C)</label><div style="display:flex;gap:8px"><button type="button" class="btn sec" id="tsg" style="min-width:64px;font-size:24px" title="Cambia segno">±</button><input id="te" inputmode="decimal" placeholder="es. 3.5" style="flex:1"></div><div id="tst" style="margin-top:6px"></div></div>
   <div class="field"><label>N. DDT / fattura</label><input id="dd"></div>
   <div class="field"><label>Prodotti</label><input id="pr" placeholder="es. carne macinata, mozzarella"></div>
   <div class="field"><label>Lotti (se non sono sul DDT)</label><input id="lo"></div>
@@ -501,9 +501,13 @@ async function viewRicevimento(){
   app.querySelectorAll("#mr button").forEach(b=>b.onclick=()=>{merce=b.dataset.v; app.querySelectorAll("#mr button").forEach(x=>x.classList.toggle("on",x===b)); refresh();});
   app.querySelectorAll(".chk").forEach(c=>c.onclick=()=>{const k=CONTROLLI_RIC[c.dataset.i]; ctr[k]=!ctr[k]; c.classList.toggle("no",!ctr[k]); c.querySelector(".box").textContent=ctr[k]?"✓":"✗"; refresh();});
   $("#te").oninput=refresh; refresh();
+  // il tastierino numerico dell'iPhone non ha il meno: tasto ± e meno già pronto per i surgelati
+  $("#tsg").onclick=()=>{ const e=$("#te"); e.value = e.value.startsWith("-") ? e.value.slice(1) : "-"+e.value; refresh(); };
+  $("#te").onfocus=()=>{ const e=$("#te"); if(merce==="surgelato" && e.value==="") e.value="-"; };
   const save = async esito=>{
     if(!$("#fo").value) return toast("Scegli il fornitore",true);
-    if(MERCI[merce].max!==null && $("#te").value==="") return toast("Inserisci la temperatura",true);
+    if(MERCI[merce].max!==null && ($("#te").value===""||$("#te").value==="-")) return toast("Inserisci la temperatura",true);
+    { const n=Number($("#te").value.replace(",",".")); if(merce==="surgelato" && n>0 && confirm(`Hai scritto +${n} °C per dei surgelati.\n\nOK = era −${n} °C (segno meno dimenticato)\nAnnulla = è davvero +${n} °C`)) $("#te").value="-"+$("#te").value; }
     const rec={fornitore_id:$("#fo").value, tipo_merce:merce, temperatura: $("#te").value? Number($("#te").value.replace(",",".")):null, ddt:$("#dd").value||null,
       prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:fotoPath, righe};
     await q(sb.from("ricevimenti").insert(rec));
