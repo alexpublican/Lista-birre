@@ -8,6 +8,7 @@ import { EmailUnavailable, sendEmail } from "./email";
 const GEST_URL = "https://cbpnoaxlzlhmbgmwvkcg.supabase.co";
 const GEST_KEY = "sb_publishable_1_y2r-vWA9EAgZ3oLpRMCA_zaOe9pS4"; // chiave pubblica, non segreta
 const DEFAULT_MODEL = "gemini-3-flash-preview";
+const FALLBACK_MODEL = "gemini-2.5-flash";
 const MAX_BASE64 = 8 * 1024 * 1024;
 const MAX_PAGINE = 6;
 const MAX_TOTALE = 18 * 1024 * 1024;
@@ -47,37 +48,27 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
     if (!pagine.length || pagine.length > MAX_PAGINE || pagine.some((p) => p.data.length > MAX_BASE64) || totale > MAX_TOTALE)
       throw new HttpError(422, "Foto mancanti o troppo grandi");
 
-    const model = env.GEMINI_MODEL || DEFAULT_MODEL;
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: "user", parts: [
-          ...pagine.map((p) => ({ inline_data: { mime_type: p.mime, data: p.data } })),
-          { text: pagine.length > 1
-              ? `Sono ${pagine.length} pagine dello stesso documento, in ordine: estrai i dati del documento intero, con le righe di tutte le pagine.`
-              : "Estrai i dati del documento." },
-        ] }],
-        generationConfig: { responseMimeType: "application/json" },
-      }),
-      signal: AbortSignal.timeout(90_000),
-    }).catch((e) => {
-      console.error("gestionale gemini fetch", e);
-      throw new HttpError(504, "La lettura ci sta mettendo troppo: riprova, o fotografa meno pagine alla volta");
-    });
-    if (!res.ok) {
-      console.error("gestionale gemini", res.status, (await res.text()).slice(0, 300));
-      throw new HttpError(502, "Lettura non riuscita, riprova o compila a mano");
+    const parts = [
+      ...pagine.map((p) => ({ inline_data: { mime_type: p.mime, data: p.data } })),
+      { text: pagine.length > 1
+          ? `Sono ${pagine.length} pagine dello stesso documento, in ordine: estrai i dati del documento intero, con le righe di tutte le pagine.`
+          : "Estrai i dati del documento." },
+    ];
+    // Modello principale e, se non risponde bene, un modello stabile di riserva
+    const modelli = [...new Set([env.GEMINI_MODEL || DEFAULT_MODEL, FALLBACK_MODEL])];
+    const errori: string[] = [];
+    let out: unknown = null;
+    for (const model of modelli) {
+      try {
+        out = await leggiConGemini(env, model, parts);
+        break;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error("gestionale gemini", model, msg);
+        errori.push(`${model}: ${msg}`);
+      }
     }
-    const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
-    const text = (data.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
-    let out: unknown;
-    try {
-      out = JSON.parse(text.replace(/^```json/, "").replace(/^```/, "").replace(/```$/, "").trim());
-    } catch {
-      throw new HttpError(502, "Lettura non riuscita, riprova o compila a mano");
-    }
+    if (out === null) throw new HttpError(502, `Lettura non riuscita (${errori.map((x) => x.slice(0, 120)).join(" | ")})`);
     return json(out);
   } catch (e) {
     if (e instanceof HttpError) return json({ detail: e.detail }, e.status);
@@ -124,4 +115,41 @@ async function inviaRapporto(req: Request, env: Env): Promise<Response> {
     throw e;
   }
   return json({ ok: true });
+}
+
+// Una chiamata a Gemini con le foto del documento; restituisce il JSON letto
+async function leggiConGemini(env: Env, model: string, parts: unknown[]): Promise<unknown> {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [{ role: "user", parts }],
+      generationConfig: { responseMimeType: "application/json" },
+    }),
+    signal: AbortSignal.timeout(60_000),
+  }).catch((e) => {
+    throw new Error(e instanceof Error && e.name === "TimeoutError" ? "tempo scaduto" : "rete non raggiungibile");
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    let why = "";
+    try { why = (JSON.parse(txt) as { error?: { message?: string } }).error?.message || ""; } catch { /* testo non JSON */ }
+    throw new Error(`errore ${res.status}${why ? " " + why.slice(0, 100) : ""}`);
+  }
+  const data = (await res.json()) as {
+    candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+    promptFeedback?: { blockReason?: string };
+  };
+  if (data.promptFeedback?.blockReason) throw new Error(`bloccato (${data.promptFeedback.blockReason})`);
+  const c = data.candidates?.[0];
+  const text = (c?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? "").join("").trim();
+  if (!text) throw new Error(`risposta vuota${c?.finishReason ? " (" + c.finishReason + ")" : ""}`);
+  // prende il primo oggetto JSON della risposta, anche se ci sono parole o ``` intorno
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  try {
+    return JSON.parse(a >= 0 && b > a ? text.slice(a, b + 1) : text);
+  } catch {
+    throw new Error(`risposta non leggibile${c?.finishReason && c.finishReason !== "STOP" ? " (" + c.finishReason + ")" : ""}`);
+  }
 }
