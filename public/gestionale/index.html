@@ -38,6 +38,17 @@ box-shadow:0 1px 3px #0002;display:flex;flex-direction:column;justify-content:sp
 .banner{border-radius:var(--r);padding:12px 16px;margin-bottom:14px;font-weight:600}
 .banner.bad{background:var(--badbg);color:var(--bad)} .banner.warn{background:var(--warnbg);color:var(--warn)} .banner.ok{background:var(--okbg);color:var(--ok)}
 .banner a{color:inherit}
+details.sez{background:var(--card);border-radius:14px;margin:10px 0;box-shadow:0 1px 2px #0001}
+details.sez>summary{padding:14px 16px;font-weight:700;font-size:17px;cursor:pointer;list-style:none;display:flex;gap:8px;align-items:center}
+details.sez>summary::-webkit-details-marker{display:none}
+details.sez>summary .n{margin-left:auto;font-size:14px;color:var(--mute);font-weight:600}
+details.sez>summary::after{content:"›";font-size:22px;color:var(--mute);transition:transform .15s}
+details.sez[open]>summary::after{transform:rotate(90deg)}
+details.sez>.in{padding:0 12px 14px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.kpi div{background:#fff;border-radius:12px;padding:10px 12px;border:1px solid var(--line)} .kpi b{display:block;font-size:22px}
+@media print{ details.sez{box-shadow:none;break-inside:auto} details.sez>summary::after{display:none} }
+
 h3.sez{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:18px 2px 8px}
 #ptr{position:fixed;left:50%;top:0;transform:translate(-50%,-60px);z-index:50;width:44px;height:44px;border-radius:50%;background:var(--card);
 box-shadow:0 2px 8px #0003;display:grid;place-items:center;font-size:22px;color:var(--brand);pointer-events:none;opacity:0}
@@ -618,6 +629,100 @@ async function sceltaLotti(m, prev){
       inp.value=parti.join(", "); prev(); draw(); }); };
   box.querySelector("#ltc").oninput=draw; draw();
 }
+// ====== RAPPORTO PER CONTROLLO ATS / NAS ======
+async function tutte(build){ const out=[]; for(let i=0;;i+=1000){ const r=await q(build().range(i,i+999)); out.push(...r); if(r.length<1000) return out; } }
+function viewRapporto(){
+  const oggi=new Date(), da=new Date(Date.now()-29*864e5);
+  let mail=""; try{ mail=localStorage.getItem("gc_mail_rapporto")||""; }catch(e){}
+  app.innerHTML = header("Rapporto per controllo","#altro")+`
+  <div class="row noprint" style="display:block">
+    <div class="muted" style="margin-bottom:8px">Periodo del rapporto</div>
+    <div class="seg" id="per"><button data-g="7">7 giorni</button><button data-g="30" class="on">30 giorni</button><button data-g="90">3 mesi</button><button data-g="365">1 anno</button></div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center">
+      <label class="muted">Dal <input type="date" id="dal" value="${isoDate(da)}" style="padding:10px;border:2px solid var(--line);border-radius:10px"></label>
+      <label class="muted">al <input type="date" id="al" value="${isoDate(oggi)}" style="padding:10px;border:2px solid var(--line);border-radius:10px"></label>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn" id="pr">🖨 Stampa / PDF</button><button class="btn sec" id="ml">✉️ Invia per email</button>
+    </div>
+  </div>
+  <div id="out" style="margin-top:12px"><div class="muted">Preparo il rapporto…</div></div>`;
+  let R=null;
+  const carica=async()=>{ $("#out").innerHTML=`<div class="muted">Preparo il rapporto…</div>`;
+    try{ R=await datiRapporto(new Date($("#dal").value+"T00:00:00"), new Date($("#al").value+"T00:00:00")); $("#out").innerHTML=htmlRapporto(R,false); }
+    catch(e){ console.error(e); $("#out").innerHTML=`<div class="banner bad">Rapporto non disponibile: ${esc(e.message||"errore")}</div>`; } };
+  app.querySelectorAll("#per button").forEach(b=>b.onclick=()=>{ app.querySelectorAll("#per button").forEach(x=>x.classList.toggle("on",x===b));
+    $("#al").value=isoDate(new Date()); $("#dal").value=isoDate(new Date(Date.now()-(Number(b.dataset.g)-1)*864e5)); carica(); });
+  ["#dal","#al"].forEach(id=>$(id).onchange=()=>{ app.querySelectorAll("#per button").forEach(x=>x.classList.remove("on")); carica(); });
+  $("#pr").onclick=()=>{ if(!R) return; app.querySelectorAll("details.sez").forEach(d=>d.open=true); printDoc(); };
+  $("#ml").onclick=()=>{ if(!R) return;
+    const m=modal(`<h3>Invia il rapporto per email</h3><div class="field"><label>Indirizzo email</label><input id="to" type="email" inputmode="email" value="${esc(mail)}" placeholder="es. ispettore@ats-brianza.it"></div>
+      <p class="muted">Arriva come email con tutte le tabelle del periodo ${fmtD(R.dal)} – ${fmtD(R.alInc)}.</p>
+      <div class="mfoot"><button class="btn sec" onclick="closeModal()">Annulla</button><button class="btn" id="go">Invia</button></div>`);
+    m.querySelector("#go").onclick=async()=>{ const to=m.querySelector("#to").value.trim(); if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return toast("Email non valida",true);
+      const bt=m.querySelector("#go"); bt.disabled=true; bt.textContent="Invio…";
+      try{ const res=await fetch("/api/gestionale/invia-rapporto",{method:"POST",headers:{"Content-Type":"application/json","x-gc-token":TOK||""},
+          body:JSON.stringify({to, subject:`Rapporto HACCP Birreria Cassina – ${fmtD(R.dal)} / ${fmtD(R.alInc)}`, html:htmlRapporto(R,true)})});
+        const j=await res.json().catch(()=>({})); if(!res.ok) throw new Error(j.detail||"invio non riuscito");
+        try{ localStorage.setItem("gc_mail_rapporto",to); }catch(e){} mail=to; closeModal(); toast("Rapporto inviato a "+to); }
+      catch(e){ toast(e.message,true); bt.disabled=false; bt.textContent="Invia"; } }; };
+  carica();
+}
+async function datiRapporto(dal, alInc){
+  const al=new Date(alInc.getTime()+864e5), A=dal.toISOString(), B=al.toISOString();
+  const [ops, app_, temp, letFuori, prod, ric, forn, pulA, pulR, nc, sca, scaR, preps] = await Promise.all([
+    q(sb.from("operatori").select("*").order("nome")),
+    q(sb.from("apparecchi").select("*").eq("attivo",true).order("numero")),
+    q(sb.rpc("gc_rapporto_temperature",{p_dal:A,p_al:B})),
+    tutte(()=>sb.from("letture").select("*").gte("created_at",A).lt("created_at",B).order("created_at")),
+    tutte(()=>sb.from("produzioni").select("*").gte("prodotta_il",A).lt("prodotta_il",B).order("prodotta_il")),
+    tutte(()=>sb.from("ricevimenti").select("*").gte("created_at",A).lt("created_at",B).order("created_at")),
+    q(sb.from("fornitori").select("*").order("ragione_sociale")),
+    q(sb.from("pulizie_attivita").select("*").eq("attivo",true).order("ordine")),
+    tutte(()=>sb.from("pulizie_registro").select("*").gte("created_at",A).lt("created_at",B).order("created_at")),
+    q(sb.from("non_conformita").select("*").or(`and(created_at.gte.${A},created_at.lt.${B}),stato.neq.chiusa`).order("created_at")),
+    q(sb.from("scadenze").select("*").eq("attivo",true).order("categoria")),
+    q(sb.from("scadenze_registro").select("*").gte("data",isoDate(dal)).lte("data",isoDate(alInc)).order("data")),
+    q(sb.from("preparazioni").select("nome,reparto,allergeni").eq("attivo",true).order("reparto").order("nome"))
+  ]);
+  const fuori = letFuori.filter(l=>{ const a=app_.find(x=>x.id===l.apparecchio_id); return a && level(a,l.valore)!=="ok"; });
+  return {dal, alInc, generato:new Date(), da:S.op?.nome||"", ops, app_, temp, fuori, nLetture:letFuori.length, prod, ric, forn, pulA, pulR, nc, sca, scaR, preps};
+}
+function htmlRapporto(R, email){
+  const op=id=>R.ops.find(o=>o.id===id)?.nome||"", ap=id=>R.app_.find(a=>a.id===id);
+  const T=(h,rows)=> email
+    ? `<table cellpadding="5" cellspacing="0" border="1" style="border-collapse:collapse;border-color:#ddd;font:13px Arial,sans-serif;width:100%"><tr style="background:#efe9df">${h.map(x=>`<th align="left">${esc(x)}</th>`).join("")}</tr>${rows.length?rows.map(r=>`<tr>${r.map(x=>`<td valign="top">${esc(x??"")}</td>`).join("")}</tr>`).join(""):`<tr><td colspan="${h.length}">Nessun dato nel periodo</td></tr>`}</table>`
+    : tab(h, rows.map(r=>r.map(x=>x??"")));
+  const now=new Date(), attOk=o=>o.attestato_scadenza && new Date(o.attestato_scadenza)>=now;
+  const respinti=R.ric.filter(r=>r.esito==="respinto").length, ncAperte=R.nc.filter(n=>n.stato!=="chiusa").length;
+  const scaSup=R.sca.filter(x=>stScad(x)==="bad").length;
+  const giorniPer=Math.round((R.alInc-R.dal)/864e5)+1, giorniConLett=new Set(R.temp.map(t=>t.giorno)).size;
+  const sez=[];
+  sez.push({t:"Sintesi del periodo", n:"", h: email
+    ? T(["Voce","Valore"],[["Giorni con letture temperature",`${giorniConLett} su ${giorniPer}`],["Letture temperature",R.nLetture],["Letture fuori limite",R.fuori.length],["Produzioni registrate",R.prod.length],["Consegne controllate",`${R.ric.length} (${respinti} respinte)`],["Pulizie registrate",R.pulR.length],["Non conformità",`${R.nc.length} (${ncAperte} aperte)`],["Scadenze superate (manutenzioni, analisi…)",scaSup],["Attestati alimentaristi validi",`${R.ops.filter(o=>o.attivo&&attOk(o)).length} su ${R.ops.filter(o=>o.attivo).length}`]])
+    : `<div class="kpi"><div><b>${giorniConLett}/${giorniPer}</b>giorni con temperature</div><div><b>${R.fuori.length}</b>letture fuori limite</div><div><b>${R.prod.length}</b>produzioni</div><div><b>${R.ric.length}</b>consegne (${respinti} respinte)</div><div><b>${R.pulR.length}</b>pulizie registrate</div><div><b>${ncAperte}</b>NC aperte su ${R.nc.length}</div><div><b>${scaSup}</b>scadenze superate</div><div><b>${R.ops.filter(o=>o.attivo&&attOk(o)).length}/${R.ops.filter(o=>o.attivo).length}</b>attestati validi</div></div>`});
+  sez.push({t:"Personale e attestati alimentaristi", n:R.ops.filter(o=>o.attivo).length, h:T(["Nome","Ruolo","Attestato"], R.ops.filter(o=>o.attivo).map(o=>[o.nome,o.ruolo,o.attestato_scadenza?(attOk(o)?"valido fino al ":"SCADUTO il ")+fmtD(o.attestato_scadenza):"non inserito"]))});
+  sez.push({t:"Frigoriferi e congelatori", n:R.app_.length, h:T(["N.","Nome","Zona","Tipo","Impostato °C","Limite °C"], R.app_.map(a=>[a.numero,a.nome,a.zona,a.tipo,a.setpoint,a.limite]))});
+  sez.push({t:"Temperature: riepilogo giornaliero", n:R.temp.length, h:T(["Giorno","Apparecchio","Letture","Min °C","Max °C","Esito"], R.temp.map(t=>{ const a=ap(t.apparecchio_id); return [fmtD(t.giorno+"T12:00:00"),a?`n.${a.numero} ${a.nome}`:"",t.n,t.minimo,t.massimo,a?livelloNome(a,t.massimo):""]; }))});
+  sez.push({t:"Temperature fuori limite", n:R.fuori.length, h:T(["Data e ora","Apparecchio","°C","Esito","Operatore"], R.fuori.map(l=>{ const a=ap(l.apparecchio_id); return [fmtDT(l.created_at),`n.${a.numero} ${a.nome}`,l.valore,livelloNome(a,l.valore),op(l.operatore_id)||l.origine||""]; }))});
+  sez.push({t:"Non conformità e azioni correttive", n:R.nc.length, h:T(["Data","Origine","Descrizione","Trattamento","Verifica","Stato","Chiusa il"], R.nc.map(n=>[fmtDT(n.created_at),n.origine,n.descrizione,n.trattamento||"",n.verifica||"",n.stato,n.chiusa_il?fmtD(n.chiusa_il):""]))});
+  sez.push({t:"Ricevimento merci", n:R.ric.length, h:T(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"], R.ric.map(x=>[fmtDT(x.created_at),R.forn.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l||"",x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,op(x.operatore_id)]))});
+  sez.push({t:"Registro produzioni e rintracciabilità", n:R.prod.length, h:T(["Data","Reparto","Preparazione","Tipo","Q.tà","Lotti materie prime","Esito","Operatore"], R.prod.map(p=>[fmtDT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo]||p.tipo,p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.stato,op(p.operatore_id)]))});
+  sez.push({t:"Piano di pulizia", n:R.pulA.length, h:T(["Area","Attività","Frequenza","Prodotto","Dose","Metodo"], R.pulA.map(a=>[a.area,a.descrizione,a.frequenza,a.prodotto||"",a.dosaggio||"",a.metodo||""]))});
+  sez.push({t:"Registro pulizie", n:R.pulR.length, h:T(["Data e ora","Area","Attività","Operatore"], R.pulR.map(l=>{ const a=R.pulA.find(x=>x.id===l.attivita_id)||{}; return [fmtDT(l.created_at),a.area||"",a.descrizione||"",op(l.operatore_id)]; }))});
+  sez.push({t:"Manutenzioni, analisi, disinfestazione", n:R.sca.length, h:T(["Categoria","Attività","Ogni (gg)","Ultima volta","Prossima","Stato"], R.sca.map(x=>[x.categoria,x.descrizione,x.frequenza_giorni,x.ultima_data?fmtD(x.ultima_data):"mai",x.ultima_data?fmtD(prossima(x)):"",{ok:"in regola",warn:"in scadenza",bad:"superata"}[stScad(x)]]))
+    +(R.scaR.length?`<p style="margin:10px 0 4px;font-weight:700">Interventi registrati nel periodo</p>`+T(["Data","Attività","Esito","Note","Operatore"], R.scaR.map(r=>[fmtD(r.data),R.sca.find(x=>x.id===r.scadenza_id)?.descrizione||"",r.esito||"",r.note||"",op(r.operatore_id)])):"")});
+  sez.push({t:"Fornitori", n:R.forn.length, h:T(["Ragione sociale","Prodotti","Stato","Contatto"], R.forn.map(f=>[f.ragione_sociale,f.prodotti||"",f.stato,[f.referente,f.telefono,f.email].filter(Boolean).join(" · ")]))});
+  sez.push({t:"Tabella allergeni (preparazioni)", n:R.preps.length, h:T(["Preparazione","Reparto","Allergeni"], R.preps.map(p=>[p.nome,p.reparto,(p.allergeni||[]).join(", ")||"—"]))});
+  const testa=`Birreria Cassina – Merate (LC)`, sotto=`Periodo: ${fmtD(R.dal)} – ${fmtD(R.alInc)} · generato il ${fmtDT(R.generato)}${R.da?` da ${R.da}`:""}`;
+  if(email) return `<div style="font:14px Arial,sans-serif;color:#222;max-width:900px"><p style="margin:0;font-size:12px;letter-spacing:2px;color:#8a5a12">AUTOCONTROLLO HACCP – REG. CE 852/2004</p>
+    <h1 style="margin:6px 0 2px;font-size:22px">Rapporto per controllo ufficiale</h1><p style="margin:0 0 4px"><b>${esc(testa)}</b></p><p style="margin:0 0 16px;color:#666">${esc(sotto)}</p>
+    ${sez.map(x=>`<h2 style="font-size:17px;margin:22px 0 8px;border-bottom:2px solid #D97706;padding-bottom:4px">${esc(x.t)}${x.n!==""?` (${x.n})`:""}</h2>${x.h}`).join("")}
+    <p style="color:#888;font-size:12px;margin-top:24px">Documento generato dal Gestionale Cassina. I dati sono quelli registrati dagli operatori.</p></div>`;
+  return `<div style="margin-bottom:6px"><div class="muted" style="font-size:12px;letter-spacing:.08em">AUTOCONTROLLO HACCP – REG. CE 852/2004</div>
+    <h2 style="margin:4px 0">Rapporto per controllo ufficiale</h2><div><b>${esc(testa)}</b></div><div class="muted">${esc(sotto)}</div></div>
+    ${sez.map((x,i)=>`<details class="sez"${i===0?" open":""}><summary>${esc(x.t)}<span class="n">${x.n!==""?x.n:""}</span></summary><div class="in">${x.h}</div></details>`).join("")}`;
+}
 // Giornata lavorativa: inizia alle 5:00 (il locale chiude dopo mezzanotte)
 const ORA_GIORNATA = 5;
 const inizioGiornata = (d=new Date()) => { const x=new Date(d); if(x.getHours()<ORA_GIORNATA) x.setDate(x.getDate()-1); x.setHours(ORA_GIORNATA,0,0,0); return x; };
@@ -678,10 +783,11 @@ const ALTRO = [
 ];
 async function viewAltro(sub){
   if(!sub){
-    app.innerHTML = header("Altro")+`<div class="grid-btns">${ALTRO.map(a=>`<button class="pbtn" onclick="location.hash='#altro/${a.k}'">${a.ic} ${a.t}</button>`).join("")}</div>
+    app.innerHTML = header("Altro")+`<button class="btn big" style="margin-bottom:14px" onclick="location.hash='#altro/rapporto'">📑 Rapporto per controllo ATS / NAS</button><div class="grid-btns">${ALTRO.map(a=>`<button class="pbtn" onclick="location.hash='#altro/${a.k}'">${a.ic} ${a.t}</button>`).join("")}</div>
 `;
     return;
   }
+  if(sub==="rapporto") return viewRapporto();
   const t = ALTRO.find(a=>a.k===sub)?.t || "Altro";
   app.innerHTML = header(t,"#altro")+`<div id="c"></div>`;
   const c=$("#c");

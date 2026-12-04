@@ -3,6 +3,7 @@
 // collegato a quel progetto, poi si chiede a Gemini di estrarre fornitore, numero, data e righe.
 import type { Env } from "./env";
 import { HttpError, json } from "./http";
+import { EmailUnavailable, sendEmail } from "./email";
 
 const GEST_URL = "https://cbpnoaxlzlhmbgmwvkcg.supabase.co";
 const GEST_KEY = "sb_publishable_1_y2r-vWA9EAgZ3oLpRMCA_zaOe9pS4"; // chiave pubblica, non segreta
@@ -19,18 +20,12 @@ const SYSTEM =
 
 export async function handleGestionale(req: Request, env: Env, url: URL): Promise<Response> {
   try {
-    if (url.pathname !== "/api/gestionale/leggi-documento") throw new HttpError(404, "Not Found");
     if (req.method !== "POST") throw new HttpError(405, "Method Not Allowed");
+    if (url.pathname === "/api/gestionale/invia-rapporto") return await inviaRapporto(req, env);
+    if (url.pathname !== "/api/gestionale/leggi-documento") throw new HttpError(404, "Not Found");
 
-    // Solo dispositivi collegati al Gestionale
-    const tok = req.headers.get("x-gc-token") || "";
-    if (!/^[0-9a-f]{48}$/.test(tok)) throw new HttpError(401, "Accesso non valido");
-    const who = await fetch(`${GEST_URL}/rest/v1/rpc/gc_verifica`, {
-      method: "POST",
-      headers: { apikey: GEST_KEY, "Content-Type": "application/json", "x-gc-token": tok },
-      body: "{}",
-    });
-    if (!who.ok || (await who.json().catch(() => false)) !== true) throw new HttpError(401, "Accesso non valido");
+    // Solo chi è entrato nel Gestionale con nome e PIN
+    await chiSono(req);
 
     if (!env.GEMINI_API_KEY) throw new HttpError(503, "Lettura automatica non configurata (manca GEMINI_API_KEY)");
     const body = (await req.json().catch(() => null)) as { image?: unknown; mime?: unknown } | null;
@@ -67,4 +62,44 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
     console.error("gestionale error", e);
     return json({ detail: "Errore interno del server" }, 500);
   }
+}
+
+type Operatore = { id: string; nome: string; ruolo: string };
+
+// Verifica il gettone di sessione del Gestionale e restituisce l'operatore collegato
+async function chiSono(req: Request): Promise<Operatore> {
+  const tok = req.headers.get("x-gc-token") || "";
+  if (!/^[0-9a-f]{48}$/.test(tok)) throw new HttpError(401, "Accesso non valido");
+  const res = await fetch(`${GEST_URL}/rest/v1/rpc/gc_chi_sono`, {
+    method: "POST",
+    headers: { apikey: GEST_KEY, "Content-Type": "application/json", "x-gc-token": tok },
+    body: "{}",
+  });
+  const op = res.ok ? ((await res.json().catch(() => null)) as Operatore | null) : null;
+  if (!op || !op.id) throw new HttpError(401, "Accesso non valido");
+  return op;
+}
+
+const MAX_HTML = 3 * 1024 * 1024;
+
+// Invia per email il rapporto per il controllo ATS/NAS (solo responsabile e cucina)
+async function inviaRapporto(req: Request, env: Env): Promise<Response> {
+  const op = await chiSono(req);
+  if (op.ruolo === "sala") throw new HttpError(403, "Non autorizzato");
+  const body = (await req.json().catch(() => null)) as { to?: unknown; subject?: unknown; html?: unknown } | null;
+  const to = typeof body?.to === "string" ? body.to.trim() : "";
+  const subject = typeof body?.subject === "string" ? body.subject.slice(0, 200) : "Rapporto HACCP – Birreria Cassina";
+  const html = typeof body?.html === "string" ? body.html : "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new HttpError(422, "Indirizzo email non valido");
+  if (!html || html.length > MAX_HTML) throw new HttpError(422, "Rapporto vuoto o troppo grande: scegli un periodo più corto");
+  try {
+    await sendEmail(env, to, subject, html);
+  } catch (e) {
+    if (e instanceof EmailUnavailable) {
+      console.error("gestionale email", e.message);
+      throw new HttpError(503, "Invio email non disponibile: usa Stampa / PDF e condividi il PDF");
+    }
+    throw e;
+  }
+  return json({ ok: true });
 }
