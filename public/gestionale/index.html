@@ -574,8 +574,8 @@ async function viewFrigo(){
   app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>lettura(fr.find(f=>f.id===b.dataset.id)));
 }
 function lettura(a){
-  let v = a.last? String(a.last.valore) : (a.tipo==="congelatore"?"-":"");
-  const m = modal(`<h3>n. ${a.numero} · ${esc(a.nome)}</h3><div class="muted">Limite ≤ ${a.limite} °C</div>
+  let v = a.tipo==="congelatore"?"-":"";
+  const m = modal(`<h3>n. ${a.numero} · ${esc(a.nome)}</h3><div class="muted">Limite ≤ ${a.limite} °C${a.last?` · ultima lettura ${a.last.valore} °C`:""}</div>
   <div class="pindots" id="vv" style="letter-spacing:2px"></div>
   <div class="pad">${[1,2,3,4,5,6,7,8,9,"−",0,","].map(k=>`<button data-k="${k}">${k}</button>`).join("")}</div>
   <div class="mfoot"><button class="btn sec" id="cl">Cancella</button><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva</button></div>`);
@@ -584,7 +584,9 @@ function lettura(a){
   m.querySelectorAll(".pad button").forEach(b=>b.onclick=()=>{const k=b.dataset.k; if(k==="−") v = v.startsWith("-")? v.slice(1): "-"+v; else if(k===","){ if(!v.includes(".")) v+=(v===""||v==="-"?"0":"")+"."; } else v+=k; upd();});
   m.querySelector("#cl").onclick=()=>{v=""; upd();};
   m.querySelector("#x").onclick=closeModal;
-  m.querySelector("#sv").onclick=async()=>{ const n=Number(v); if(v===""||v==="-"||isNaN(n)) return toast("Valore non valido",true);
+  m.querySelector("#sv").onclick=async()=>{ let n=Number(v); if(v===""||v==="-"||isNaN(n)) return toast("Valore non valido",true);
+    // un congelatore sopra lo zero è quasi sempre il segno meno dimenticato
+    if(a.tipo==="congelatore" && n>0){ if(confirm(`Hai scritto +${n} °C per un congelatore.\n\nOK = era −${n} °C (segno meno dimenticato)\nAnnulla = è davvero +${n} °C`)) n=-n; }
     await q(sb.from("letture").insert({apparecchio_id:a.id, valore:n, operatore_id:S.op.id}));
     const liv=livelloNome(a,n); closeModal();
     if(liv==="Allarme"||liv==="Grave pericolo"){
@@ -804,7 +806,9 @@ async function viewAltro(sub){
         legaElimina($("#out"),"produzioni",r,p=>`${p.nome} — ${fmtDT(p.prodotta_il)}`,load);}
       if(sub==="temperature"){ const [ap,r]=await Promise.all([q(sb.from("apparecchi").select("*")), q(sb.from("letture").select("*").gte("created_at",a).lte("created_at",b).order("created_at"))]);
         $("#out").innerHTML = `<h2>Temperature — ${fmtD(d)}</h2>`+tab(["Ora","Apparecchio","°C","Esito","Origine","Operatore"],
-          r.map(l=>{const x=ap.find(z=>z.id===l.apparecchio_id)||{}; return [fmtT(l.created_at),`n.${x.numero} ${x.nome}`,l.valore,x.id?livelloNome(x,l.valore):"",l.origine,opName(l.operatore_id)];}));}
+          r.map(l=>{const x=ap.find(z=>z.id===l.apparecchio_id)||{}; return [fmtT(l.created_at),`n.${x.numero} ${x.nome}`,l.valore,x.id?livelloNome(x,l.valore):"",l.origine,opName(l.operatore_id)];}),
+          S.op.ruolo==="responsabile"? i=>delBtn(r[i].id) : null);
+        legaElimina($("#out"),"letture",r,l=>{const x=ap.find(z=>z.id===l.apparecchio_id)||{}; return `n.${x.numero} ${x.nome}: ${l.valore} °C — ${fmtDT(l.created_at)}`;},load);}
       if(sub==="pulizie"){ const [at,r]=await Promise.all([q(sb.from("pulizie_attivita").select("*")), q(sb.from("pulizie_registro").select("*").gte("created_at",a).lte("created_at",b).order("created_at"))]);
         $("#out").innerHTML = `<h2>Pulizie — ${fmtD(d)}</h2>`+tab(["Ora","Area","Attività","Operatore"], r.map(l=>{const x=at.find(z=>z.id===l.attivita_id)||{}; return [fmtT(l.created_at),x.area,x.descrizione,opName(l.operatore_id)];}));}
     };
