@@ -161,6 +161,8 @@ function durataOre(prep, tipo){
 const FREDDO = (t,prep) => (t==="gelo"||t==="congelato") ? "a −18 °C" : prep?.conservazione_a==="ambiente" ? "a temperatura ambiente" : "a +4 °C";
 function testoConserv(prep, tipo){ const h=durataOre(prep,tipo); if(h) return `${durTxt(h)} ${FREDDO(tipo,prep)}`;
   return tipo==="aperto" ? `${FREDDO(tipo,prep)}, secondo l'etichetta del produttore` : null; }
+const merceTxt = x => String(x.tipo_merce||"").split(",").map(k=>MERCI[k]?.l||k).join(", ");
+const tempTxt = x => x.temperature && typeof x.temperature==="object" ? Object.entries(x.temperature).map(([k,v])=>`${MERCI[k]?.l||k} ${v}`).join(" · ") : (x.temperatura??"");
 const MERCI = {deperibile:{l:"Deperibili",max:7},pesce:{l:"Pesce",max:5},surgelato:{l:"Surgelati",max:-18},secco:{l:"Secco / ambiente",max:null}};
 const CONTROLLI_RIC = ["Merce corrispondente all'ordine","Etichette presenti e leggibili","Scadenze valide","Aspetto, colore e odore normali","Imballi integri, nessun segno di infestanti","Mezzo e trasportatore puliti"];
 
@@ -517,7 +519,7 @@ function nuovaProd(prep, reparto){
 // ====== RICEVIMENTO ======
 async function viewRicevimento(){
   const forn = await q(sb.from("fornitori").select("*").eq("stato","approvato").order("ragione_sociale"));
-  let merce="deperibile"; const ctr={}; CONTROLLI_RIC.forEach(c=>ctr[c]=true);
+  const merci=new Set(["deperibile"]), tv={}; const ctr={}; CONTROLLI_RIC.forEach(c=>ctr[c]=true);
   let pagine=[], righe=[];   // pagine = [{id, b64}] foto del documento (anche più pagine)
   app.innerHTML = header("Ricevimento merci")+`
   <div class="row" style="display:block;margin-bottom:6px">
@@ -531,8 +533,8 @@ async function viewRicevimento(){
   </div>
   <div class="field"><label>Fornitore</label><select id="fo"><option value="">— scegli —</option>${forn.map(f=>`<option value="${f.id}">${esc(f.ragione_sociale)}</option>`).join("")}</select>
   ${forn.length?"":`<div class="muted" style="margin-top:6px">Nessun fornitore approvato: si aggiungono dal pannello.</div>`}</div>
-  <div class="field"><label>Tipo di merce</label><div class="seg" id="mr">${Object.entries(MERCI).map(([k,v])=>`<button data-v="${k}" class="${k===merce?"on":""}">${v.l}</button>`).join("")}</div></div>
-  <div class="field" id="tf"><label>Temperatura misurata (°C)</label><div style="display:flex;gap:8px"><button type="button" class="btn sec" id="tsg" style="min-width:64px;font-size:24px" title="Cambia segno">±</button><input id="te" inputmode="decimal" placeholder="es. 3.5" style="flex:1"></div><div id="tst" style="margin-top:6px"></div></div>
+  <div class="field"><label>Tipo di merce <span class="muted" style="font-weight:400">(puoi sceglierne più di uno)</span></label><div class="seg" id="mr">${Object.entries(MERCI).map(([k,v])=>`<button data-v="${k}" class="${merci.has(k)?"on":""}">${v.l}</button>`).join("")}</div></div>
+  <div id="tf"></div>
   <div class="field"><label>N. DDT / fattura</label><input id="dd"></div>
   <div class="field"><label>Prodotti</label><input id="pr" placeholder="es. carne macinata, mozzarella"></div>
   <div class="field"><label>Lotti (se non sono sul DDT)</label><input id="lo"></div>
@@ -540,26 +542,47 @@ async function viewRicevimento(){
   <div class="field"><label>Note</label><input id="no"></div>
   <div id="esito" style="margin:10px 0"></div>
   <div class="mfoot"><button class="btn bad" id="rs">Respingi</button><button class="btn ok" id="ac">Accetta</button></div>`;
-  const tempOk = ()=>{ const v=$("#te").value; const mx=MERCI[merce].max; if(mx===null||v==="") return null; return Number(v.replace(",","."))<=mx; };
-  const refresh = ()=>{ const mx=MERCI[merce].max; $("#tf").style.display = mx===null?"none":"block";
-    const t=tempOk(); $("#tst").innerHTML = t===null? (mx===null?"":`<span class="muted">Limite: ≤ ${mx} °C</span>`) : t? `<span class="chip ok">OK (≤ ${mx} °C)</span>` : `<span class="chip bad">Fuori limite (> ${mx} °C)</span>`;
-    const bad = t===false || Object.values(ctr).includes(false);
-    $("#esito").innerHTML = bad? `<div class="banner bad">Qualcosa non va: la merce andrebbe respinta.</div>` : ""; };
-  app.querySelectorAll("#mr button").forEach(b=>b.onclick=()=>{merce=b.dataset.v; app.querySelectorAll("#mr button").forEach(x=>x.classList.toggle("on",x===b)); refresh();});
+  // Temperature: una per ogni tipo di merce scelto che ha un limite; controllo automatico dei limiti
+  const conLimite=()=>Object.keys(MERCI).filter(k=>merci.has(k) && MERCI[k].max!==null);
+  const num=v=>Number(String(v).replace(",","."));
+  const statoT=k=>{ const v=tv[k]; if(v===undefined||v===""||v==="-") return null; return num(v)<=MERCI[k].max; };
+  const fuoriLimite=()=>conLimite().filter(k=>statoT(k)===false);
+  const disegnaTemp=()=>{
+    $("#tf").innerHTML = conLimite().map(k=>`<div class="field"><label>Temperatura ${esc(MERCI[k].l.toLowerCase())} (°C) <span class="muted" style="font-weight:400">limite ≤ ${MERCI[k].max} °C</span></label>
+      <div style="display:flex;gap:8px"><button type="button" class="btn sec" data-sg="${k}" style="min-width:64px;font-size:24px" title="Cambia segno">±</button>
+      <input data-t="${k}" inputmode="decimal" placeholder="${k==="surgelato"?"es. -20":"es. 3.5"}" value="${esc(tv[k]??"")}" style="flex:1"></div><div data-st="${k}" style="margin-top:6px"></div></div>`).join("");
+    $("#tf").querySelectorAll("[data-t]").forEach(i=>{ const k=i.dataset.t;
+      i.oninput=()=>{ tv[k]=i.value; refresh(); };
+      // il tastierino numerico dell'iPhone non ha il meno: per i surgelati è già pronto
+      i.onfocus=()=>{ if(k==="surgelato" && i.value===""){ i.value="-"; tv[k]="-"; } }; });
+    $("#tf").querySelectorAll("[data-sg]").forEach(b=>b.onclick=()=>{ const k=b.dataset.sg, i=$("#tf").querySelector(`[data-t="${k}"]`);
+      i.value = i.value.startsWith("-") ? i.value.slice(1) : "-"+i.value; tv[k]=i.value; refresh(); });
+    refresh(); };
+  const refresh = ()=>{
+    conLimite().forEach(k=>{ const t=statoT(k), el=$("#tf").querySelector(`[data-st="${k}"]`); if(!el) return;
+      el.innerHTML = t===null? "" : t? `<span class="chip ok">OK (≤ ${MERCI[k].max} °C)</span>` : `<span class="chip bad">Fuori limite (> ${MERCI[k].max} °C)</span>`; });
+    const fuori=fuoriLimite(), mancano=conLimite().filter(k=>statoT(k)===null), ctrKo=Object.values(ctr).includes(false);
+    $("#esito").innerHTML = fuori.length||ctrKo
+      ? `<div class="banner bad">Qualcosa non va${fuori.length?`: temperatura fuori limite per ${fuori.map(k=>MERCI[k].l.toLowerCase()).join(", ")}`:""}. La merce andrebbe respinta.</div>`
+      : conLimite().length && !mancano.length ? `<div class="banner ok">Temperature rispettate ✓</div>` : ""; };
+  const scegliMerci=lista=>{ merci.clear(); lista.forEach(k=>merci.add(k)); if(!merci.size) merci.add("deperibile");
+    app.querySelectorAll("#mr button").forEach(x=>x.classList.toggle("on",merci.has(x.dataset.v))); disegnaTemp(); };
+  app.querySelectorAll("#mr button").forEach(b=>b.onclick=()=>{ const k=b.dataset.v;
+    if(merci.has(k)){ if(merci.size===1) return; merci.delete(k); } else merci.add(k);
+    b.classList.toggle("on",merci.has(k)); disegnaTemp(); });
   app.querySelectorAll(".chk").forEach(c=>c.onclick=()=>{const k=CONTROLLI_RIC[c.dataset.i]; ctr[k]=!ctr[k]; c.classList.toggle("no",!ctr[k]); c.querySelector(".box").textContent=ctr[k]?"✓":"✗"; refresh();});
-  $("#te").oninput=refresh; refresh();
-  // il tastierino numerico dell'iPhone non ha il meno: tasto ± e meno già pronto per i surgelati
-  $("#tsg").onclick=()=>{ const e=$("#te"); e.value = e.value.startsWith("-") ? e.value.slice(1) : "-"+e.value; refresh(); };
-  $("#te").onfocus=()=>{ const e=$("#te"); if(merce==="surgelato" && e.value==="") e.value="-"; };
+  disegnaTemp();
   const save = async esito=>{
     if(!$("#fo").value) return toast("Scegli il fornitore",true);
-    if(MERCI[merce].max!==null && ($("#te").value===""||$("#te").value==="-")) return toast("Inserisci la temperatura",true);
-    { const n=Number($("#te").value.replace(",",".")); if(merce==="surgelato" && n>0 && confirm(`Hai scritto +${n} °C per dei surgelati.\n\nOK = era −${n} °C (segno meno dimenticato)\nAnnulla = è davvero +${n} °C`)) $("#te").value="-"+$("#te").value; }
-    const rec={fornitore_id:$("#fo").value, tipo_merce:merce, temperatura: $("#te").value? Number($("#te").value.replace(",",".")):null, ddt:$("#dd").value||null,
+    const manca=conLimite().find(k=>statoT(k)===null); if(manca) return toast(`Inserisci la temperatura: ${MERCI[manca].l.toLowerCase()}`,true);
+    if(merci.has("surgelato")){ const n=num(tv.surgelato); if(n>0 && confirm(`Hai scritto +${n} °C per i surgelati.\n\nOK = era −${n} °C (segno meno dimenticato)\nAnnulla = è davvero +${n} °C`)){ tv.surgelato="-"+tv.surgelato; disegnaTemp(); } }
+    const temps={}; conLimite().forEach(k=>temps[k]=num(tv[k]));
+    const tipi=Object.keys(MERCI).filter(k=>merci.has(k));
+    const rec={fornitore_id:$("#fo").value, tipo_merce:tipi.join(","), temperatura: conLimite().length? temps[conLimite()[0]] : null, temperature: conLimite().length? temps : null, ddt:$("#dd").value||null,
       prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:pagine.length? pagine.map(x=>x.id).join(",") : null, righe};
     await q(sb.from("ricevimenti").insert(rec));
     if(esito==="respinto"){ const f=forn.find(x=>x.id===rec.fornitore_id);
-      const motivi=[...Object.entries(ctr).filter(([k,v])=>!v).map(([k])=>k), tempOk()===false?`temperatura ${rec.temperatura} °C`:null].filter(Boolean);
+      const motivi=[...Object.entries(ctr).filter(([k,v])=>!v).map(([k])=>k), ...fuoriLimite().map(k=>`${MERCI[k].l.toLowerCase()} a ${temps[k]} °C (limite ${MERCI[k].max} °C)`)].filter(Boolean);
       await apriNC("Ricevimento merci", `Merce respinta da ${f?.ragione_sociale||"fornitore"} (DDT ${rec.ddt||"-"}): ${motivi.join("; ")||rec.note||"vedi note"}. Se resta in locale: area "PRODOTTI NON CONFORMI".`); }
     toast(esito==="accettato"?"Merce accettata":"Merce respinta: aperta non conformità"); location.hash="#home"; };
   $("#ac").onclick=()=>save("accettato"); $("#rs").onclick=()=>save("respinto");
@@ -600,6 +623,8 @@ async function viewRicevimento(){
       if(!res.ok) throw new Error((d.detail||"Lettura non riuscita")+` (errore ${res.status})`);
       if(d.leggibile===false) { out.innerHTML=`<div class="banner warn" style="margin-top:10px">Foto salvata, ma il documento non si legge bene: compila a mano o rifai la foto.</div>`; return; }
       righe=(d.righe||[]).filter(r=>r.prodotto);
+      // tipi di merce riconosciuti nel documento
+      const cat=[...new Set(righe.map(r=>r.categoria).filter(k=>MERCI[k]))]; if(cat.length) scegliMerci(cat);
       // compila i campi
       const tipoDoc=d.tipo&&d.tipo!=="Altro"?d.tipo:"Documento";
       $("#dd").value=[tipoDoc, d.numero?"n. "+d.numero:"", d.data?"del "+d.data:""].filter(Boolean).join(" ");
@@ -796,7 +821,7 @@ function htmlRapporto(R, email){
   sez.push({t:"Temperature: riepilogo giornaliero", n:R.temp.length, h:T(["Giorno","Apparecchio","Letture","Min °C","Max °C","Esito"], R.temp.map(t=>{ const a=ap(t.apparecchio_id); return [fmtD(t.giorno+"T12:00:00"),a?`n.${a.numero} ${a.nome}`:"",t.n,t.minimo,t.massimo,a?livelloNome(a,t.massimo):""]; }))});
   sez.push({t:"Temperature fuori limite", n:R.fuori.length, h:T(["Data e ora","Apparecchio","°C","Esito","Operatore"], R.fuori.map(l=>{ const a=ap(l.apparecchio_id); return [fmtDT(l.created_at),`n.${a.numero} ${a.nome}`,l.valore,livelloNome(a,l.valore),op(l.operatore_id)||l.origine||""]; }))});
   sez.push({t:"Non conformità e azioni correttive", n:R.nc.length, h:T(["Data","Origine","Descrizione","Trattamento","Verifica","Stato","Chiusa il"], R.nc.map(n=>[fmtDT(n.created_at),n.origine,n.descrizione,n.trattamento||"",n.verifica||"",n.stato,n.chiusa_il?fmtD(n.chiusa_il):""]))});
-  sez.push({t:"Ricevimento merci", n:R.ric.length, h:T(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"], R.ric.map(x=>[fmtDT(x.created_at),R.forn.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l||"",x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,op(x.operatore_id)]))});
+  sez.push({t:"Ricevimento merci", n:R.ric.length, h:T(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"], R.ric.map(x=>[fmtDT(x.created_at),R.forn.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",merceTxt(x),tempTxt(x),x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,op(x.operatore_id)]))});
   sez.push({t:"Registro produzioni e rintracciabilità", n:R.prod.length, h:T(["Data","Reparto","Preparazione","Tipo","Q.tà","Lotti materie prime","Esito","Operatore"], R.prod.map(p=>[fmtDT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo]||p.tipo,p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",STATO_LBL[p.stato]||p.stato,op(p.operatore_id)]))});
   sez.push({t:"Piano di pulizia", n:R.pulA.length, h:T(["Area","Attività","Frequenza","Prodotto","Dose","Metodo"], R.pulA.map(a=>[a.area,a.descrizione,a.frequenza,a.prodotto||"",a.dosaggio||"",a.metodo||""]))});
   sez.push({t:"Registro pulizie", n:R.pulR.length, h:T(["Data e ora","Area","Attività","Operatore"], R.pulR.map(l=>{ const a=R.pulA.find(x=>x.id===l.attivita_id)||{}; return [fmtDT(l.created_at),a.area||"",a.descrizione||"",op(l.operatore_id)]; }))});
@@ -903,7 +928,7 @@ async function viewAltro(sub){
   }
   if(sub==="ricevimenti"){ const [fo,r]=await Promise.all([q(sb.from("fornitori").select("id,ragione_sociale")), q(sb.from("ricevimenti").select("*").order("created_at",{ascending:false}).limit(100))]);
     c.innerHTML=`<div class="noprint" style="margin-bottom:10px"><button class="btn sm sec" onclick="printDoc()">🖨 Stampa / PDF</button></div>`+tab(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"],
-      r.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l,x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)]),
+      r.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",merceTxt(x),tempTxt(x),x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)]),
       S.op.ruolo==="responsabile"? i=>delBtn(r[i].id) : null)
       +(r.some(x=>x.foto_path)?`<h2 class="noprint">Foto dei documenti</h2><div class="list noprint">${r.filter(x=>x.foto_path).map(x=>`<div class="row"><div class="grow"><div class="ti">${esc(fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"")}</div><div class="su">${fmtDT(x.created_at)} · ${esc(x.ddt||"")}</div></div><button class="btn sm sec" data-foto="${esc(x.foto_path)}">📄 Vedi</button></div>`).join("")}</div>`:"");
     c.querySelectorAll("[data-foto]").forEach(b=>b.onclick=()=>vediFoto(b.dataset.foto));
