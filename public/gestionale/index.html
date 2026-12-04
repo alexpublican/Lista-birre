@@ -714,7 +714,7 @@ async function viewAltro(sub){
     const resp = S.op.ruolo==="responsabile";
     c.innerHTML = `<div class="list">${r.map(n=>`<div class="row"><div class="grow"><div class="ti">${esc(n.origine)} <span class="chip ${n.stato==="chiusa"?"ok":"bad"}">${n.stato}</span></div>
       <div>${esc(n.descrizione)}</div><div class="su">${fmtDT(n.created_at)} · ${esc(opName(n.aperta_da))}${n.trattamento?` · Trattamento: ${esc(n.trattamento)}`:""}${n.verifica?` · Verifica: ${esc(n.verifica)}`:""}</div></div>
-      ${resp?`<button class="btn sm sec" data-id="${n.id}">Gestisci</button>`:""}</div>`).join("")||`<div class="muted">Nessuna non conformità.</div>`}</div>
+      ${resp?`<button class="btn sm sec" data-id="${n.id}">Gestisci</button>${delBtn(n.id)}`:""}</div>`).join("")||`<div class="muted">Nessuna non conformità.</div>`}</div>
       ${resp?"":`<p class="muted">Solo il responsabile può gestire e chiudere le non conformità.</p>`}`;
     c.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>{const n=r.find(x=>x.id===b.dataset.id);
       const m=modal(`<h3>${esc(n.origine)}</h3><p>${esc(n.descrizione)}</p>
@@ -724,7 +724,9 @@ async function viewAltro(sub){
       <div class="mfoot"><button class="btn sec" onclick="closeModal()">Annulla</button><button class="btn" id="sv">Salva</button></div>`);
       m.querySelector("#sv").onclick=async()=>{const st=m.querySelector("#st").value; if(st==="chiusa"&&!m.querySelector("#tr").value.trim()) return toast("Per chiudere scrivi il trattamento",true);
         await q(sb.from("non_conformita").update({trattamento:m.querySelector("#tr").value||null, verifica:m.querySelector("#ve").value||null, stato:st, chiusa_il: st==="chiusa"?new Date().toISOString():null}).eq("id",n.id));
-        toast("Salvato"); viewAltro("nc");};}); return; }
+        toast("Salvato"); viewAltro("nc");};});
+    if(resp) legaElimina(c,"non_conformita",r,n=>`${n.origine}: ${n.descrizione||""} — ${fmtDT(n.created_at)}`,()=>viewAltro("nc"));
+    return; }
   if(sub==="scadenze"){ const r=await q(sb.from("scadenze").select("*").eq("attivo",true).order("categoria"));
     r.sort((a,b)=>prossima(a)-prossima(b));
     c.innerHTML=`<div class="list">${r.map(s=>{const st=stScad(s); return `<div class="row"><div class="grow"><div class="ti">${esc(s.descrizione)}</div>
