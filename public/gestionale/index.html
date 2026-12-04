@@ -597,7 +597,7 @@ async function viewRicevimento(){
       const res=await fetch("/api/gestionale/leggi-documento",{method:"POST",headers:{"Content-Type":"application/json","x-gc-token":TOK||""},
         body:JSON.stringify({images:pagine.map(x=>({image:x.b64, mime:"image/jpeg"}))})});
       const d=await res.json().catch(()=>({}));
-      if(!res.ok) throw new Error(d.detail||"Lettura non riuscita");
+      if(!res.ok) throw new Error((d.detail||"Lettura non riuscita")+` (errore ${res.status})`);
       if(d.leggibile===false) { out.innerHTML=`<div class="banner warn" style="margin-top:10px">Foto salvata, ma il documento non si legge bene: compila a mano o rifai la foto.</div>`; return; }
       righe=(d.righe||[]).filter(r=>r.prodotto);
       // compila i campi
@@ -615,7 +615,8 @@ async function viewRicevimento(){
       $("#addF")?.addEventListener("click",async()=>{ const [nuovo]=await q(sb.from("fornitori").insert({ragione_sociale:d.fornitore, stato:"approvato", prodotti: righe.slice(0,5).map(r=>r.prodotto).join(", ")||null}).select());
         forn.push(nuovo); $("#fo").insertAdjacentHTML("beforeend",`<option value="${nuovo.id}">${esc(nuovo.ragione_sociale)}</option>`); $("#fo").value=nuovo.id;
         $("#addF").closest(".banner").outerHTML=`<span class="chip ok">Fornitore aggiunto: ${esc(nuovo.ragione_sociale)}</span>`; toast("Fornitore aggiunto: completa la scheda dal pannello"); });
-    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)} Le foto sono salvate: compila a mano.</div>`; }
+    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)}<br>Le foto sono salvate. <button class="btn sm" id="rilegg">↻ Riprova la lettura</button> oppure compila a mano.</div>`;
+      $("#rilegg")?.addEventListener("click",()=>leggi()); }
   };
   $("#fotoBtn").onclick=()=>$("#fotoIn").click();
   $("#galBtn").onclick=()=>$("#fotoGal").click();
@@ -624,11 +625,20 @@ async function viewRicevimento(){
 }
 // Foto più leggera (max 1800 px, JPEG) per salvarla e leggerla più in fretta
 async function rimpicciolisci(file){
-  const img=await new Promise((ok,ko)=>{const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>ko(new Error("Immagine non valida")); i.src=URL.createObjectURL(file);});
-  const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)); const c=document.createElement("canvas");
-  c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext("2d").drawImage(img,0,0,c.width,c.height);
-  URL.revokeObjectURL(img.src);
-  return await new Promise(ok=>c.toBlob(ok,"image/jpeg",0.75));
+  // 1) createImageBitmap (più leggero sull'iPhone) 2) <img> classico 3) foto originale se è già un JPEG non enorme
+  let src=null, w=0, h=0, chiudi=()=>{};
+  try{ const bm=await createImageBitmap(file); src=bm; w=bm.width; h=bm.height; chiudi=()=>bm.close&&bm.close(); }
+  catch(e){
+    try{ const url=URL.createObjectURL(file);
+      const img=await new Promise((ok,ko)=>{const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>ko(new Error("img")); i.src=url;});
+      src=img; w=img.naturalWidth; h=img.naturalHeight; chiudi=()=>URL.revokeObjectURL(url); }
+    catch(e2){ if(/jpe?g/i.test(file.type) && file.size<6e6) return file; throw new Error("Questa foto non si riesce ad aprire: riprova o scegli dalla galleria"); }
+  }
+  const k=Math.min(1,1600/Math.max(w,h)); const c=document.createElement("canvas");
+  c.width=Math.max(1,Math.round(w*k)); c.height=Math.max(1,Math.round(h*k)); c.getContext("2d").drawImage(src,0,0,c.width,c.height); chiudi();
+  const blob=await new Promise(ok=>c.toBlob(ok,"image/jpeg",0.75));
+  if(!blob){ if(/jpe?g/i.test(file.type) && file.size<6e6) return file; throw new Error("Foto non elaborata: riprova"); }
+  return blob;
 }
 const aBase64 = blob => new Promise(ok=>{const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]); r.readAsDataURL(blob);});
 async function vediFoto(path){

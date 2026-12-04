@@ -58,7 +58,10 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
         ] }],
         generationConfig: { responseMimeType: "application/json" },
       }),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(90_000),
+    }).catch((e) => {
+      console.error("gestionale gemini fetch", e);
+      throw new HttpError(504, "La lettura ci sta mettendo troppo: riprova, o fotografa meno pagine alla volta");
     });
     if (!res.ok) {
       console.error("gestionale gemini", res.status, (await res.text()).slice(0, 300));
