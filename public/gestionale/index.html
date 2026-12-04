@@ -397,6 +397,48 @@ async function viewAvvisi(){
 }
 
 // ====== PRODUZIONE / PANINI ======
+// Scheda compilata a mano per un prodotto che non è in elenco
+function schedaManuale(reparto){
+  const sala=reparto==="sala", cuc=reparto==="cucina";
+  const m=modal(`<h3>Nuovo prodotto</h3>
+  <div class="field"><label>Nome del prodotto</label><input id="mn" placeholder="es. Polpette al sugo"></div>
+  ${cuc?`<div class="field"><label>Sezione</label><div class="seg" id="msz">${Object.entries(SEZIONI).map(([k,t],i)=>`<button data-v="${k}" class="${i===2?"on":""}">${t}</button>`).join("")}</div></div>`:""}
+  ${sala?`<div class="field"><label>Etichetta</label><div class="seg" id="mtb"><button data-v="aperto" class="on">Aperto il</button><button data-v="fresco">Preparato il</button></div></div>
+    <div class="field"><label>Si conserva</label><div class="seg" id="mca"><button data-v="frigo" class="on">In frigo</button><button data-v="ambiente">A temperatura ambiente</button></div></div>`:""}
+  <div class="field"><label>Conservazione${sala?" dopo l'apertura":" in frigo a +4 °C"}${sala?" (vuoto = secondo etichetta del produttore)":""}</label>
+    <div style="display:flex;gap:8px"><input id="md" inputmode="numeric" placeholder="es. 3" style="flex:1"><div class="seg" id="mdu"><button data-v="24" class="${sala?"":"on"}">giorni</button><button data-v="1" class="${sala?"on":""}">ore</button></div></div></div>
+  ${!sala?`<div class="field"><label>Sottovuoto (giorni, facoltativo)</label><input id="msv" inputmode="numeric" placeholder="es. 7"></div>`:""}
+  ${cuc?`<div class="field"><label>Congelato (giorni, facoltativo)</label><input id="mcg" inputmode="numeric" placeholder="es. 90"></div>`:""}
+  <div class="field"><label>Allergeni (facoltativo)</label><div class="checks" id="mal" style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${ALLERGENI.map(a=>`<label class="chk" style="font-weight:600"><input type="checkbox" data-al="${esc(a)}" style="width:22px;height:22px"> ${esc(a)}</label>`).join("")}</div></div>
+  <label style="display:flex;gap:10px;align-items:center;font-size:17px;margin:8px 0"><input type="checkbox" id="msave" checked style="width:24px;height:24px"> Salva nell'elenco per le prossime volte</label>
+  <div class="mfoot"><button class="btn sec" onclick="closeModal()">Annulla</button><button class="btn" id="mgo">Continua</button></div>`);
+  const seg=id=>{ const g=m.querySelector(id); if(g) g.querySelectorAll("button").forEach(b=>b.onclick=()=>g.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b))); };
+  ["#msz","#mtb","#mca","#mdu"].forEach(seg);
+  const val=id=>m.querySelector(id+" .on")?.dataset.v;
+  const num=id=>{ const v=m.querySelector(id)?.value.replace(",",".").trim(); return v? Number(v) : null; };
+  m.querySelector("#mgo").onclick=async()=>{
+    const nome=m.querySelector("#mn").value.trim(); if(!nome) return toast("Scrivi il nome del prodotto",true);
+    const d=num("#md"), sv=num("#msv"), cg=num("#mcg");
+    if([d,sv,cg].some(x=>x!==null && (isNaN(x)||x<=0))) return toast("Controlla i numeri dei tempi",true);
+    if(!sala && !d) return toast("Indica per quanto si conserva",true);
+    const prep={nome, reparto, attivo:true, ordine:99, allergeni:[...m.querySelectorAll("#mal input:checked")].map(x=>x.dataset.al),
+      sezione: cuc? val("#msz") : null,
+      durata_ore: d? Math.round(d*Number(val("#mdu"))) : null,
+      durata_sottovuoto_ore: sv? Math.round(sv*24) : null,
+      durata_congelato_giorni: cg? Math.round(cg) : null,
+      conservazione_a: sala? val("#mca") : "frigo",
+      tipo_base: sala? val("#mtb") : "fresco"};
+    let row={...prep, id:null};
+    if(m.querySelector("#msave").checked){
+      const {data,error}=await sb.from("preparazioni").insert(prep).select().single();
+      if(error) return toast("Non salvato: "+error.message,true);
+      row=data; toast("Aggiunto all'elenco");
+    }
+    closeModal();
+    if(row.id) await viewProduzione(reparto);
+    nuovaProd(row, reparto);
+  };
+}
 async function viewProduzione(reparto){
   const titolo = {cucina:"Produzione cucina", panini:"Produzione panini", sala:"Etichette sala"}[reparto];
   app.innerHTML = header(titolo)+`<div id="c"></div>`;
@@ -411,11 +453,13 @@ async function viewProduzione(reparto){
   <h2>${{cucina:"Cosa hai preparato?", panini:"Quali panini hai preparato?", sala:"Cosa hai aperto o preparato?"}[reparto]}</h2>
   ${preps.length? gruppiPrep(preps).map(([tit,lista])=>`${tit?`<h3 class="sez">${esc(tit)}</h3>`:""}<div class="grid-btns">${lista.map(p=>`<button class="pbtn" data-id="${p.id}">${esc(p.nome)}<small>${p.durata_ore?durTxt(p.durata_ore):reparto==="sala"?(p.tipo_base==="aperto"?"aperto il":"preparato il"):""}${p.durata_sottovuoto_ore?` · sottovuoto ${durTxt(p.durata_sottovuoto_ore)}`:""}</small></button>`).join("")}</div>`).join("")
    :`<div class="hint">Nessuna voce. Il responsabile le aggiunge dal pannello operativo.</div>`}
+  <button class="btn sec big" id="manuale" style="margin-top:12px">✏️ Prodotto non in elenco – compila la scheda</button>
   <h2>In frigo (attive)</h2>
   <div class="list">${attive.length? attive.sort((a,b)=>(a.scade_il?new Date(a.scade_il):Infinity)-(b.scade_il?new Date(b.scade_il):Infinity)).map(rowProd).join("") : `<div class="muted">Nessuna preparazione attiva.</div>`}</div>
   <h2>Chiuse oggi</h2>
   <div class="list">${oggi.filter(p=>p.stato!=="attivo").map(rowProd).join("")||`<div class="muted">—</div>`}</div>`;
   app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>nuovaProd(preps.find(p=>p.id===b.dataset.id), reparto));
+  $("#manuale").onclick=()=>schedaManuale(reparto);
   app.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>azioneProd(b.dataset.act, oggi.find(p=>p.id===b.dataset.id), reparto));
 }
 const SEZIONI = {antipasti:"Antipasti", primi:"Primi", secondi:"Secondi", dolci:"Dolci", base:"Preparazioni base"};
