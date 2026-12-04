@@ -147,6 +147,7 @@ let sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{persistSession
 
 const ALLERGENI = ["Glutine","Crostacei","Uova","Pesce","Arachidi","Soia","Latte","Frutta a guscio","Sedano","Senape","Sesamo","Solfiti","Lupini","Molluschi"];
 const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattuto", gelo:"Gelo", congelato:"Congelato", scongelato:"Scongelato", aperto:"Aperto"};
+const STATO_LBL = {attivo:"in uso", consumato:"finito", eliminato:"buttato"};
 const DATA_LBL = {fresco:"Prodotto il", sottovuoto:"Prodotto il", abbattuto:"Prodotto il", gelo:"Prodotto il", congelato:"Congelato il", scongelato:"Scongelato il", aperto:"Aperto il"};
 const AREE_SALA = ["Bar","Cantina","Servizi igienici e spogliatoio"];
 const SALA_OK = ["home","avvisi","sala","ricevimento","frigo","pulizie","segnala"];
@@ -707,7 +708,7 @@ function htmlRapporto(R, email){
   sez.push({t:"Temperature fuori limite", n:R.fuori.length, h:T(["Data e ora","Apparecchio","°C","Esito","Operatore"], R.fuori.map(l=>{ const a=ap(l.apparecchio_id); return [fmtDT(l.created_at),`n.${a.numero} ${a.nome}`,l.valore,livelloNome(a,l.valore),op(l.operatore_id)||l.origine||""]; }))});
   sez.push({t:"Non conformità e azioni correttive", n:R.nc.length, h:T(["Data","Origine","Descrizione","Trattamento","Verifica","Stato","Chiusa il"], R.nc.map(n=>[fmtDT(n.created_at),n.origine,n.descrizione,n.trattamento||"",n.verifica||"",n.stato,n.chiusa_il?fmtD(n.chiusa_il):""]))});
   sez.push({t:"Ricevimento merci", n:R.ric.length, h:T(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"], R.ric.map(x=>[fmtDT(x.created_at),R.forn.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",MERCI[x.tipo_merce]?.l||"",x.temperatura??"",x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,op(x.operatore_id)]))});
-  sez.push({t:"Registro produzioni e rintracciabilità", n:R.prod.length, h:T(["Data","Reparto","Preparazione","Tipo","Q.tà","Lotti materie prime","Esito","Operatore"], R.prod.map(p=>[fmtDT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo]||p.tipo,p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.stato,op(p.operatore_id)]))});
+  sez.push({t:"Registro produzioni e rintracciabilità", n:R.prod.length, h:T(["Data","Reparto","Preparazione","Tipo","Q.tà","Lotti materie prime","Esito","Operatore"], R.prod.map(p=>[fmtDT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo]||p.tipo,p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",STATO_LBL[p.stato]||p.stato,op(p.operatore_id)]))});
   sez.push({t:"Piano di pulizia", n:R.pulA.length, h:T(["Area","Attività","Frequenza","Prodotto","Dose","Metodo"], R.pulA.map(a=>[a.area,a.descrizione,a.frequenza,a.prodotto||"",a.dosaggio||"",a.metodo||""]))});
   sez.push({t:"Registro pulizie", n:R.pulR.length, h:T(["Data e ora","Area","Attività","Operatore"], R.pulR.map(l=>{ const a=R.pulA.find(x=>x.id===l.attivita_id)||{}; return [fmtDT(l.created_at),a.area||"",a.descrizione||"",op(l.operatore_id)]; }))});
   sez.push({t:"Manutenzioni, analisi, disinfestazione", n:R.sca.length, h:T(["Categoria","Attività","Ogni (gg)","Ultima volta","Prossima","Stato"], R.sca.map(x=>[x.categoria,x.descrizione,x.frequenza_giorni,x.ultima_data?fmtD(x.ultima_data):"mai",x.ultima_data?fmtD(prossima(x)):"",{ok:"in regola",warn:"in scadenza",bad:"superata"}[stScad(x)]]))
@@ -798,7 +799,7 @@ async function viewAltro(sub){
     const load=async()=>{ const d=new Date($("#dt").value+"T00:00:00"); const a=startDay(d).toISOString(), b=endDay(d).toISOString();
       if(sub==="registro"){ const r=await q(sb.from("produzioni").select("*").gte("prodotta_il",a).lte("prodotta_il",b).order("prodotta_il"));
         $("#out").innerHTML = `<h2>Registro produzioni — ${fmtD(d)}</h2>`+tab(["Ora","Reparto","Preparazione","Tipo","Q.tà","Lotti","Scadenza interna","Operatore","Esito"],
-          r.map(p=>[fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",opName(p.operatore_id),p.stato]),
+          r.map(p=>[fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",opName(p.operatore_id),STATO_LBL[p.stato]||p.stato]),
           S.op.ruolo==="responsabile"? i=>delBtn(r[i].id) : null);
         legaElimina($("#out"),"produzioni",r,p=>`${p.nome} — ${fmtDT(p.prodotta_il)}`,load);}
       if(sub==="temperature"){ const [ap,r]=await Promise.all([q(sb.from("apparecchi").select("*")), q(sb.from("letture").select("*").gte("created_at",a).lte("created_at",b).order("created_at"))]);
