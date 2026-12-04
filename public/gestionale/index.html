@@ -357,6 +357,7 @@ async function viewHome(){
   const pan = prodOggi.filter(p=>p.reparto==="panini").length;
   const sal = prodOggi.filter(p=>p.reparto==="sala").length;
   $("#ban").innerHTML = pannelloAvvisi(avv);
+  setTimeout(avvisoScaduti, 400);
   let tiles=[
     {h:"#produzione",ic:"🍲",t:"Produzione cucina",s:`${cuc} etichette oggi`},
     {h:"#panini",ic:"🥪",t:"Produzione panini",s:`${pan} registrati oggi`},
@@ -491,24 +492,56 @@ function dettaglioPrezzo(a, fn, dopo){
   legaElimina(m,"prezzi",L,x=>`${a.nome}: ${euro(x.prezzo)} del ${fmtD(x.data)}`,()=>{ closeModal(); dopo(); });
 }
 
+// ====== FINE VITA PRODOTTI ======
+// Prodotti attivi scaduti o che scadono entro 24 ore, solo dei reparti dell'operatore
+const ORE_PREAVVISO = 24;
+async function prodottiInScadenza(){
+  const rep = isSala()? ["sala"] : S.op?.ruolo==="cucina"? ["cucina","panini"] : ["cucina","panini","sala"];
+  return await q(sb.from("produzioni").select("id,nome,reparto,tipo,quantita,unita,lotti,prodotta_il,scade_il").eq("stato","attivo")
+    .in("reparto",rep).not("scade_il","is",null).lte("scade_il",new Date(Date.now()+ORE_PREAVVISO*3600e3).toISOString()).order("scade_il"));
+}
+const rigaProd = a=>`<div class="row" data-pr="${a.prod.id}"><span style="font-size:24px">${a.ic}</span><div class="grow"><div class="ti ${a.lv}">${esc(a.t)}</div><div class="su">${esc(a.d||"")}</div></div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sm sec" data-chiudi="consumato" data-id="${a.prod.id}">✓ Finito</button><button class="btn sm bad" data-chiudi="eliminato" data-id="${a.prod.id}">🗑 Buttato</button></div></div>`;
+function legaChiusura(root, dopo){
+  root.querySelectorAll("[data-chiudi]").forEach(b=>b.onclick=async()=>{ b.disabled=true;
+    const {error}=await sb.from("produzioni").update({stato:b.dataset.chiudi, chiusa_il:new Date().toISOString()}).eq("id",b.dataset.id);
+    if(error){ b.disabled=false; return toast("Non salvato: "+error.message,true); }
+    toast(b.dataset.chiudi==="consumato"?"Segnato come finito":"Segnato come buttato");
+    const r=b.closest("[data-pr]"); if(r) r.remove(); dopo&&dopo(); });
+}
+// Avviso a comparsa sulla home: prodotti scaduti, da chiudere subito (al massimo ogni 2 ore per dispositivo)
+async function avvisoScaduti(){
+  if(!S.op || $("#mbg")) return;
+  let ultimo=0; try{ ultimo=Number(localStorage.getItem("gc_avv_scad_"+S.op.id)||0); }catch(e){}
+  if(Date.now()-ultimo < 2*3600e3) return;
+  const scad=(await prodottiInScadenza()).filter(p=>new Date(p.scade_il)<new Date());
+  if(!scad.length || location.hash.replace("#","")!=="home" && location.hash!=="") return;
+  try{ localStorage.setItem("gc_avv_scad_"+S.op.id, String(Date.now())); }catch(e){}
+  const m=modal(`<h3>🗑️ Prodotti a fine vita</h3><p class="muted" style="margin-top:0">Hanno superato il tempo di conservazione: segna se sono finiti o se li hai buttati.</p>
+    <div class="list">${scad.map(p=>rigaProd({prod:p, lv:"bad", ic:"🗑️", t:p.nome, d:`Scaduto ${fmtDT(p.scade_il)}${p.lotti?` · ${p.lotti}`:""}`})).join("")}</div>
+    <div class="mfoot"><button class="btn sec" id="dopo">Dopo</button></div>`);
+  m.querySelector("#dopo").onclick=()=>{ closeModal(); };
+  legaChiusura(m, ()=>{ if(!m.querySelector("[data-pr]")){ closeModal(); route(); } });
+}
 // ====== AVVISI ======
 async function raccogliAvvisi(){
-  const sala=isSala(), out=[], add=(lv,ic,t,d,h)=>out.push({lv,ic,t,d,h});
+  const sala=isSala(), out=[], add=(lv,ic,t,d,h,prod)=>out.push({lv,ic,t,d,h,prod});
   const fr = await fridgeStatus();
   fr.filter(f=>f.lv==="bad").forEach(f=>add("bad","🌡️",`Frigo n.${f.numero} in allarme`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
   fr.filter(f=>f.lv==="warn").forEach(f=>add("warn","🌡️",`Frigo n.${f.numero} da controllare`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
   const pul = await puliziePending();
   pul.scadute.forEach(i=>add("warn","🧽",`Pulizia in ritardo: ${i.descrizione}`,`${i.area} · ${i.frequenza} · ultima volta ${fmtDT(i.last.created_at)}`,"#pulizie"));
+  // fine vita di prodotti e preparazioni, per i reparti di chi è collegato
+  const now=new Date(), pag={cucina:"#produzione",panini:"#panini",sala:"#sala"};
+  (await prodottiInScadenza()).forEach(p=>{ const sc=new Date(p.scade_il);
+    if(sc<now) add("bad","🗑️",`${p.nome}: scaduto`,`Scaduto ${fmtDT(p.scade_il)}${p.lotti?` · ${p.lotti}`:""} · da chiudere o buttare`,pag[p.reparto]||"#produzione",p);
+    else add("warn","⏰",`${p.nome}: scade ${sc.toDateString()===now.toDateString()?"oggi":"domani"} alle ${fmtT(p.scade_il)}`,`${TIPI_PROD[p.tipo]||""}${p.quantita?` · ${p.quantita} ${p.unita||""}`:""} · prodotto ${fmtDT(p.prodotta_il)}`,pag[p.reparto]||"#produzione",p); });
   if(sala) return out;
-  const [prod, nc, scad, ops] = await Promise.all([
-    q(sb.from("produzioni").select("id,nome,reparto,scade_il").eq("stato","attivo").lte("scade_il",endDay().toISOString())),
+  const [nc, scad, ops] = await Promise.all([
     q(sb.from("non_conformita").select("id,origine,descrizione,created_at").neq("stato","chiusa")),
     q(sb.from("scadenze").select("*").eq("attivo",true)),
     q(sb.from("operatori").select("nome,attestato_scadenza").eq("attivo",true))
   ]);
-  const now=new Date(), pag={cucina:"#produzione",panini:"#panini",sala:"#sala"};
-  prod.filter(p=>new Date(p.scade_il)<now).forEach(p=>add("bad","🗑️",`${p.nome}: scaduto`,`Da eliminare (scaduto ${fmtDT(p.scade_il)})`,pag[p.reparto]||"#produzione"));
-  prod.filter(p=>new Date(p.scade_il)>=now).forEach(p=>add("warn","⏰",`${p.nome}: scade oggi`,`alle ${fmtT(p.scade_il)}`,pag[p.reparto]||"#produzione"));
   nc.forEach(n=>add("warn","⚠️",`Non conformità: ${n.origine||"segnalazione"}`,`${n.descrizione||""} · ${fmtD(n.created_at)}`,"#altro/nc"));
   scad.filter(x=>stScad(x)==="bad").forEach(x=>add("warn","🗓️",`Scadenza superata: ${x.descrizione}`,x.ultima_data?`ultima volta il ${fmtD(x.ultima_data)}`:"mai registrata","#altro/scadenze"));
   ops.filter(o=>o.attestato_scadenza && new Date(o.attestato_scadenza)<now).forEach(o=>add("warn","👥",`Attestato scaduto: ${o.nome}`,`scaduto il ${fmtD(o.attestato_scadenza)}`,"#altro/personale"));
@@ -529,12 +562,13 @@ function pannelloAvvisi(avv){
 async function viewAvvisi(){
   app.innerHTML = header("Avvisi")+`<div id="c"><div class="muted">Carico…</div></div>`;
   const avv = await raccogliAvvisi();
-  const riga = a=>`<div class="row"><span style="font-size:24px">${a.ic}</span><div class="grow"><div class="ti ${a.lv}">${esc(a.t)}</div><div class="su">${esc(a.d||"")}</div></div>
+  const riga = a=>a.prod? rigaProd(a) : `<div class="row"><span style="font-size:24px">${a.ic}</span><div class="grow"><div class="ti ${a.lv}">${esc(a.t)}</div><div class="su">${esc(a.d||"")}</div></div>
     <button class="btn sm sec" onclick="location.hash='${a.h}'">Apri</button></div>`;
   const urg=avv.filter(a=>a.lv==="bad"), ctr=avv.filter(a=>a.lv!=="bad");
   $("#c").innerHTML = !avv.length? `<div class="avvisi ok">✓ Nessun avviso. Tutto in ordine.</div>` :
     (urg.length?`<h2 class="bad">Urgenti</h2><div class="list">${urg.map(riga).join("")}</div>`:"")+
     (ctr.length?`<h2>Da controllare</h2><div class="list">${ctr.map(riga).join("")}</div>`:"");
+  legaChiusura($("#c"), ()=>viewAvvisi());
 }
 
 // ====== PRODUZIONE / PANINI ======
