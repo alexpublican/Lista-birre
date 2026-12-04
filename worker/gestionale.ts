@@ -17,11 +17,13 @@ const SYSTEM =
   "Leggi la foto di un documento di consegna merce italiano (DDT, bolla di accompagnamento o fattura) " +
   "ricevuto da un ristorante. Estrai solo ciò che è scritto, senza inventare. Rispondi solo con JSON in questa forma: " +
   '{"tipo":"DDT"|"Fattura"|"Altro","fornitore":"ragione sociale del mittente/cedente","partita_iva":"","numero":"","data":"GG/MM/AAAA",' +
-  '"righe":[{"prodotto":"descrizione","quantita":"","unita":"","lotto":"","scadenza":"GG/MM/AAAA","categoria":"deperibile"|"pesce"|"surgelato"|"secco"}],"leggibile":true|false}. ' +
+  '"righe":[{"prodotto":"descrizione","quantita":"","unita":"","lotto":"","scadenza":"GG/MM/AAAA","categoria":"deperibile"|"pesce"|"surgelato"|"secco","codice":"codice articolo del fornitore","prezzo":0.00}],"leggibile":true|false}. ' +
   "Il fornitore è chi emette il documento, non il destinatario (Birreria Cassina). " +
   "Per ogni riga indica la categoria: surgelato (prodotti surgelati o congelati), pesce (pesce e prodotti ittici freschi), " +
   "deperibile (carne, latticini, salumi, uova, verdura fresca e altri prodotti da frigo), secco (prodotti a temperatura ambiente: " +
   "conserve, pasta, farine, bevande, sottoli, sottaceti). " +
+  "prezzo è il prezzo unitario netto in euro (dopo eventuali sconti di riga), come numero con il punto decimale, riferito all'unità della riga; " +
+  "se il documento non riporta prezzi (es. DDT senza valori) metti prezzo=null. Non usare l'importo totale della riga come prezzo. " +
   'Per i campi assenti usa "". Se il documento non si legge, metti leggibile=false e righe=[].';
 
 export async function handleGestionale(req: Request, env: Env, url: URL): Promise<Response> {

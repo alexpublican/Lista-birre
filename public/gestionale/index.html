@@ -38,6 +38,15 @@ box-shadow:0 1px 3px #0002;display:flex;flex-direction:column;justify-content:sp
 .banner{border-radius:var(--r);padding:12px 16px;margin-bottom:14px;font-weight:600}
 .banner.bad{background:var(--badbg);color:var(--bad)} .banner.warn{background:var(--warnbg);color:var(--warn)} .banner.ok{background:var(--okbg);color:var(--ok)}
 .banner a{color:inherit}
+.blocco{background:var(--card);border-radius:16px;padding:14px 14px 4px;margin:0 0 14px;box-shadow:0 1px 2px #0001}
+.blocco>h3{margin:0 0 10px;font-size:17px;display:flex;align-items:center;gap:10px}
+.blocco>h3 .nr{width:28px;height:28px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:15px;flex:none}
+.cons{display:flex;gap:12px;align-items:center;padding:12px 14px;cursor:pointer}
+.cons .dt{width:46px;text-align:center;flex:none;line-height:1.1} .cons .dt b{display:block;font-size:20px} .cons .dt span{font-size:12px;color:var(--mute);text-transform:uppercase}
+.mese{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:18px 2px 6px}
+.su_{color:var(--bad);font-weight:700} .giu{color:var(--ok);font-weight:700}
+.soloprint{display:none}
+@media print{ .soloprint{display:block} }
 details.sez{background:var(--card);border-radius:14px;margin:10px 0;box-shadow:0 1px 2px #0001}
 details.sez>summary{padding:14px 16px;font-weight:700;font-size:17px;cursor:pointer;list-style:none;display:flex;gap:8px;align-items:center}
 details.sez>summary::-webkit-details-marker{display:none}
@@ -161,6 +170,11 @@ function durataOre(prep, tipo){
 const FREDDO = (t,prep) => (t==="gelo"||t==="congelato") ? "a −18 °C" : prep?.conservazione_a==="ambiente" ? "a temperatura ambiente" : "a +4 °C";
 function testoConserv(prep, tipo){ const h=durataOre(prep,tipo); if(h) return `${durTxt(h)} ${FREDDO(tipo,prep)}`;
   return tipo==="aperto" ? `${FREDDO(tipo,prep)}, secondo l'etichetta del produttore` : null; }
+const normTxt = x => String(x||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim();
+const chiavePrezzo = (fornitoreId, r) => `${fornitoreId||"?"}|${r.codice?("c:"+normTxt(r.codice)):("d:"+normTxt(r.prodotto))}`;
+const euro = n => (n===null||n===undefined||n==="")? "" : Number(n).toLocaleString("it-IT",{style:"currency",currency:"EUR",minimumFractionDigits:2,maximumFractionDigits:4});
+const dataDoc = t => { const m=String(t||"").match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); if(!m) return null; const y=m[3].length===2?"20"+m[3]:m[3]; return `${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`; };
+const isResp = () => S.op?.ruolo==="responsabile";
 const merceTxt = x => String(x.tipo_merce||"").split(",").map(k=>MERCI[k]?.l||k).join(", ");
 const tempTxt = x => x.temperature && typeof x.temperature==="object" ? Object.entries(x.temperature).map(([k,v])=>`${MERCI[k]?.l||k} ${v}`).join(" · ") : (x.temperatura??"");
 const MERCI = {deperibile:{l:"Deperibili",max:7},pesce:{l:"Pesce",max:5},surgelato:{l:"Surgelati",max:-18},secco:{l:"Secco / ambiente",max:null}};
@@ -357,6 +371,126 @@ async function viewHome(){
   $("#tiles").innerHTML=tiles.map(t=>`<button class="tile ${t.cls||""}" onclick="location.hash='${t.h}'"><span class="ic">${t.ic}</span><span><div class="t">${t.t}</div><div class="s">${t.s}</div></span></button>`).join("");
 }
 
+// ====== STORICO RICEVIMENTI (consultabile) ======
+async function storicoRicevimenti(c){
+  const [fo, r] = await Promise.all([
+    q(sb.from("fornitori").select("id,ragione_sociale").order("ragione_sociale")),
+    q(sb.from("ricevimenti").select("*").gte("created_at",new Date(Date.now()-400*864e5).toISOString()).order("created_at",{ascending:false}).limit(1000))]);
+  const fn=id=>fo.find(f=>f.id===id)?.ragione_sociale||"—";
+  let per=30, ff="", cerca="";
+  c.innerHTML=`<div class="noprint">
+    <input id="rc" placeholder="🔎 Cerca prodotto, lotto, DDT…" style="width:100%;padding:12px;border:2px solid var(--line);border-radius:12px;font-size:17px">
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
+      <select id="rf" style="flex:1;min-width:180px;padding:10px;border:2px solid var(--line);border-radius:12px"><option value="">Tutti i fornitori</option>${fo.map(f=>`<option value="${f.id}">${esc(f.ragione_sociale)}</option>`).join("")}</select>
+      <div class="seg" id="rp"><button data-g="30" class="on">30 gg</button><button data-g="90">3 mesi</button><button data-g="400">1 anno</button></div>
+      <button class="btn sm sec" id="rpr">🖨 Stampa</button>
+    </div></div><div id="rl" style="margin-top:6px"></div><div id="rprint" class="soloprint"></div>`;
+  const filtrati=()=>{ const lim=Date.now()-per*864e5, t=normTxt(cerca);
+    return r.filter(x=>new Date(x.created_at)>=lim && (!ff||x.fornitore_id===ff) &&
+      (!t || normTxt([fn(x.fornitore_id),x.ddt,x.prodotti,x.lotti,x.note,...(x.righe||[]).map(y=>`${y.prodotto} ${y.lotto||""}`)].join(" ")).includes(t))); };
+  const draw=()=>{ const L=filtrati(); const mesi={};
+    L.forEach(x=>{ const k=new Date(x.created_at).toLocaleDateString("it-IT",{month:"long",year:"numeric"}); (mesi[k]=mesi[k]||[]).push(x); });
+    $("#rl").innerHTML = !L.length? `<div class="muted" style="margin-top:12px">Nessuna consegna con questi filtri.</div>` :
+      `<div class="muted" style="font-size:14px">${L.length} consegne · ${L.filter(x=>x.esito==="respinto").length} respinte</div>`+
+      Object.entries(mesi).map(([m,xs])=>`<div class="mese">${esc(m)}</div><div class="list">${xs.map(x=>{ const d=new Date(x.created_at);
+        return `<div class="row cons" data-r="${x.id}"><div class="dt"><b>${d.getDate()}</b><span>${d.toLocaleDateString("it-IT",{month:"short"})}</span></div>
+        <div class="grow"><div class="ti">${esc(fn(x.fornitore_id))}</div>
+        <div class="su">${esc(merceTxt(x))}${tempTxt(x)!==""?` · ${esc(tempTxt(x))} °C`:""}${x.ddt?` · ${esc(x.ddt)}`:""}</div>
+        ${x.prodotti?`<div class="su" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw">${esc(x.prodotti)}</div>`:""}</div>
+        <span class="chip ${x.esito==="respinto"?"bad":"ok"}">${x.esito==="respinto"?"respinta":"ok"}</span></div>`; }).join("")}</div>`).join("");
+    $("#rl").querySelectorAll("[data-r]").forEach(el=>el.onclick=()=>dettaglioRic(r.find(x=>x.id===el.dataset.r), fn, ()=>storicoRicevimenti(c)));
+    $("#rprint").innerHTML = tab(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"],
+      L.map(x=>[fmtDT(x.created_at),fn(x.fornitore_id),merceTxt(x),tempTxt(x),x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)])); };
+  $("#rc").oninput=e=>{ cerca=e.target.value; draw(); };
+  $("#rf").onchange=e=>{ ff=e.target.value; draw(); };
+  c.querySelectorAll("#rp button").forEach(b=>b.onclick=()=>{ per=Number(b.dataset.g); c.querySelectorAll("#rp button").forEach(x=>x.classList.toggle("on",x===b)); draw(); });
+  $("#rpr").onclick=()=>printDoc();
+  draw();
+}
+function dettaglioRic(x, fn, dopo){
+  const ko=Object.entries(x.controlli||{}).filter(([k,v])=>v===false).map(([k])=>k);
+  const m=modal(`<h3>${esc(fn(x.fornitore_id))}</h3>
+    <div class="muted">${fmtDT(x.created_at)} · ${esc(opName(x.operatore_id))} · <span class="chip ${x.esito==="respinto"?"bad":"ok"}">${esc(x.esito)}</span></div>
+    <div style="margin-top:10px;line-height:1.7">
+      ${x.ddt?`<div><b>Documento:</b> ${esc(x.ddt)}</div>`:""}
+      <div><b>Merce:</b> ${esc(merceTxt(x))}</div>
+      ${tempTxt(x)!==""?`<div><b>Temperature:</b> ${esc(tempTxt(x))} °C</div>`:""}
+      <div><b>Controlli:</b> ${ko.length?`<span class="su_">non a posto: ${esc(ko.join(", "))}</span>`:"tutti a posto"}</div>
+      ${x.note?`<div><b>Note:</b> ${esc(x.note)}</div>`:""}
+      ${x.lotti?`<div><b>Lotti:</b> ${esc(x.lotti)}</div>`:""}
+    </div>
+    ${(x.righe||[]).length? `<div style="margin-top:10px">${tab(["Prodotto","Q.tà","Lotto","Scadenza"], x.righe.map(y=>[y.prodotto,[y.quantita,y.unita].filter(Boolean).join(" "),y.lotto||"",y.scadenza||""]))}</div>` : (x.prodotti?`<div style="margin-top:8px"><b>Prodotti:</b> ${esc(x.prodotti)}</div>`:"")}
+    <div class="mfoot">${isResp()?delBtn(x.id):""}${x.foto_path?`<button class="btn sec" id="vf">📄 Foto</button>`:""}<button class="btn" onclick="closeModal()">Chiudi</button></div>`);
+  m.querySelector("#vf")?.addEventListener("click",()=>vediFoto(x.foto_path));
+  if(isResp()) legaElimina(m,"ricevimenti",[x],y=>`${fn(y.fornitore_id)} — ${fmtDT(y.created_at)}`,()=>{ closeModal(); dopo(); });
+}
+
+// ====== CONTROLLO PREZZI (solo responsabile) ======
+function analisiPrezzi(rows){
+  const g={}; rows.forEach(x=>(g[x.chiave]=g[x.chiave]||[]).push(x));
+  return Object.values(g).map(L=>{ L.sort((a,b)=>a.data.localeCompare(b.data)||a.created_at.localeCompare(b.created_at));
+    const ult=L[L.length-1]; let prec=null; for(let i=L.length-2;i>=0;i--){ if(Number(L[i].prezzo)!==Number(ult.prezzo) || L[i].data!==ult.data){ prec=L[i]; break; } }
+    const pct = prec&&Number(prec.prezzo)? (Number(ult.prezzo)-Number(prec.prezzo))/Number(prec.prezzo)*100 : null;
+    const pr=L.map(x=>Number(x.prezzo));
+    return {chiave:ult.chiave, nome:ult.descrizione, fornitore_id:ult.fornitore_id, unita:ult.unita, ult, prec, pct, min:Math.min(...pr), max:Math.max(...pr), storia:L}; });
+}
+async function viewPrezzi(c){
+  const [fo, rows] = await Promise.all([
+    q(sb.from("fornitori").select("id,ragione_sociale").order("ragione_sociale")),
+    tutte(()=>sb.from("prezzi").select("*").gte("data",isoDate(new Date(Date.now()-730*864e5))).order("data"))]);
+  const fn=id=>fo.find(f=>f.id===id)?.ragione_sociale||"—";
+  const A=analisiPrezzi(rows);
+  if(!A.length){ c.innerHTML=`<div class="hint">Ancora nessun prezzo. I prezzi si raccolgono da soli quando carichi una <b>fattura</b> (o un DDT con i prezzi) con la foto in Ricevimento merci: qui vedrai l'andamento di ogni articolo e gli aumenti.</div>`; return; }
+  const recenti=A.filter(a=>a.pct!==null && Math.abs(a.pct)>=0.5 && (Date.now()-new Date(a.ult.data))<=45*864e5).sort((a,b)=>Math.abs(b.pct)-Math.abs(a.pct));
+  const freccia=a=> a.pct===null? `<span class="muted">—</span>` : Math.abs(a.pct)<0.5? `<span class="muted">= </span>` : `<span class="${a.pct>0?"su_":"giu"}">${a.pct>0?"▲ +":"▼ "}${a.pct.toFixed(1)}%</span>`;
+  let ff="", cerca="", ord="var";
+  c.innerHTML=`
+    <h2 style="margin-top:0">Variazioni recenti</h2>
+    ${recenti.length? `<div class="list">${recenti.slice(0,12).map(a=>`<div class="row cons" data-k="${esc(a.chiave)}"><div class="grow"><div class="ti">${esc(a.nome)}</div>
+      <div class="su">${esc(fn(a.fornitore_id))} · ${euro(a.prec.prezzo)} → <b>${euro(a.ult.prezzo)}</b>${a.unita?` / ${esc(a.unita)}`:""} · ${fmtD(a.ult.data)}</div></div><div style="font-size:18px">${freccia(a)}</div></div>`).join("")}</div>`
+      : `<div class="muted">Nessuna variazione negli ultimi 45 giorni.</div>`}
+    <h2>Tutti gli articoli <span class="muted" style="font-weight:400;font-size:15px">(${A.length})</span></h2>
+    <input id="pc" placeholder="🔎 Cerca articolo…" style="width:100%;padding:12px;border:2px solid var(--line);border-radius:12px;font-size:17px">
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <select id="pf" style="flex:1;min-width:180px;padding:10px;border:2px solid var(--line);border-radius:12px"><option value="">Tutti i fornitori</option>${fo.filter(f=>A.some(a=>a.fornitore_id===f.id)).map(f=>`<option value="${f.id}">${esc(f.ragione_sociale)}</option>`).join("")}</select>
+      <div class="seg" id="po"><button data-o="var" class="on">Variazione</button><button data-o="nome">A-Z</button><button data-o="data">Recenti</button></div>
+    </div>
+    <div class="list" id="pl" style="margin-top:8px"></div>`;
+  const draw=()=>{ const t=normTxt(cerca);
+    let L=A.filter(a=>(!ff||a.fornitore_id===ff) && (!t||normTxt(a.nome+" "+(a.ult.codice||"")).includes(t)));
+    L.sort(ord==="nome"? (a,b)=>a.nome.localeCompare(b.nome) : ord==="data"? (a,b)=>b.ult.data.localeCompare(a.ult.data) : (a,b)=>Math.abs(b.pct||0)-Math.abs(a.pct||0));
+    $("#pl").innerHTML=L.map(a=>`<div class="row cons" data-k="${esc(a.chiave)}"><div class="grow"><div class="ti">${esc(a.nome)}</div>
+      <div class="su">${esc(fn(a.fornitore_id))} · ${a.storia.length} acquisti · ultimo ${fmtD(a.ult.data)}</div></div>
+      <div style="text-align:right"><b>${euro(a.ult.prezzo)}</b>${a.unita?`<div class="su">/ ${esc(a.unita)}</div>`:""}<div>${freccia(a)}</div></div></div>`).join("")||`<div class="muted">Nessun articolo.</div>`;
+    lega(); };
+  const lega=()=>c.querySelectorAll("[data-k]").forEach(el=>el.onclick=()=>dettaglioPrezzo(A.find(a=>a.chiave===el.dataset.k), fn, ()=>viewPrezzi(c)));
+  $("#pc").oninput=e=>{ cerca=e.target.value; draw(); };
+  $("#pf").onchange=e=>{ ff=e.target.value; draw(); };
+  c.querySelectorAll("#po button").forEach(b=>b.onclick=()=>{ ord=b.dataset.o; c.querySelectorAll("#po button").forEach(x=>x.classList.toggle("on",x===b)); draw(); });
+  draw();
+}
+function grafPrezzi(L){
+  if(L.length<2) return "";
+  const W=320,H=120,P=14, xs=L.map(x=>new Date(x.data).getTime()), ys=L.map(x=>Number(x.prezzo));
+  const x0=Math.min(...xs), x1=Math.max(...xs)||x0+1, y0=Math.min(...ys), y1=Math.max(...ys);
+  const X=t=>P+(x1===x0?0.5:(t-x0)/(x1-x0))*(W-2*P), Y=v=>H-P-(y1===y0?0.5:(v-y0)/(y1-y0))*(H-2*P);
+  const pts=L.map((x,i)=>`${X(xs[i]).toFixed(1)},${Y(ys[i]).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border-radius:12px;border:1px solid var(--line)">
+    <polyline points="${pts}" fill="none" stroke="var(--brand)" stroke-width="2.5"/>${L.map((x,i)=>`<circle cx="${X(xs[i]).toFixed(1)}" cy="${Y(ys[i]).toFixed(1)}" r="3.5" fill="var(--brand)"/>`).join("")}
+    <text x="${P}" y="12" font-size="11" fill="#888">max ${euro(y1)}</text><text x="${P}" y="${H-3}" font-size="11" fill="#888">min ${euro(y0)}</text></svg>`;
+}
+function dettaglioPrezzo(a, fn, dopo){
+  const L=a.storia;
+  const m=modal(`<h3>${esc(a.nome)}</h3><div class="muted">${esc(fn(a.fornitore_id))}${a.ult.codice?` · cod. ${esc(a.ult.codice)}`:""}${a.unita?` · prezzo per ${esc(a.unita)}`:""}</div>
+    <div class="kpi" style="margin:10px 0"><div><b>${euro(a.ult.prezzo)}</b>ultimo</div><div><b>${euro(a.min)}</b>minimo</div><div><b>${euro(a.max)}</b>massimo</div></div>
+    ${grafPrezzi(L)}
+    <div style="margin-top:10px">${tab(["Data","Prezzo","Variazione"], [...L].reverse().map((x,i,arr)=>{ const p=arr[i+1]; const v=p&&Number(p.prezzo)? (Number(x.prezzo)-Number(p.prezzo))/Number(p.prezzo)*100 : null;
+      return [fmtD(x.data), euro(x.prezzo), v===null||Math.abs(v)<0.05? "" : `${v>0?"▲ +":"▼ "}${v.toFixed(1)}%`]; }), i=>delBtn([...L].reverse()[i].id))}</div>
+    <p class="muted" style="font-size:13px">Il 🗑 toglie un prezzo letto male.</p>
+    <div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`);
+  legaElimina(m,"prezzi",L,x=>`${a.nome}: ${euro(x.prezzo)} del ${fmtD(x.data)}`,()=>{ closeModal(); dopo(); });
+}
+
 // ====== AVVISI ======
 async function raccogliAvvisi(){
   const sala=isSala(), out=[], add=(lv,ic,t,d,h)=>out.push({lv,ic,t,d,h});
@@ -378,6 +512,11 @@ async function raccogliAvvisi(){
   nc.forEach(n=>add("warn","⚠️",`Non conformità: ${n.origine||"segnalazione"}`,`${n.descrizione||""} · ${fmtD(n.created_at)}`,"#altro/nc"));
   scad.filter(x=>stScad(x)==="bad").forEach(x=>add("warn","🗓️",`Scadenza superata: ${x.descrizione}`,x.ultima_data?`ultima volta il ${fmtD(x.ultima_data)}`:"mai registrata","#altro/scadenze"));
   ops.filter(o=>o.attestato_scadenza && new Date(o.attestato_scadenza)<now).forEach(o=>add("warn","👥",`Attestato scaduto: ${o.nome}`,`scaduto il ${fmtD(o.attestato_scadenza)}`,"#altro/personale"));
+  if(isResp()){ try{
+    const pz=await q(sb.from("prezzi").select("*").gte("data",isoDate(new Date(Date.now()-400*864e5))).order("data"));
+    analisiPrezzi(pz).filter(a=>a.pct!==null && Math.abs(a.pct)>=3 && (Date.now()-new Date(a.ult.created_at))<=7*864e5).forEach(a=>
+      add("warn", a.pct>0?"📈":"📉", `${a.pct>0?"Aumento":"Calo"} prezzo: ${a.nome} ${a.pct>0?"+":""}${a.pct.toFixed(1)}%`, `${euro(a.prec.prezzo)} → ${euro(a.ult.prezzo)} · ${fmtD(a.ult.data)}`, "#altro/prezzi"));
+  }catch(e){} }
   return out.sort((a,b)=>(a.lv==="bad"?0:1)-(b.lv==="bad"?0:1));
 }
 function pannelloAvvisi(avv){
@@ -520,32 +659,49 @@ function nuovaProd(prep, reparto){
 async function viewRicevimento(){
   const forn = await q(sb.from("fornitori").select("*").eq("stato","approvato").order("ragione_sociale"));
   const merci=new Set(["deperibile"]), tv={}; const ctr={}; CONTROLLI_RIC.forEach(c=>ctr[c]=true);
-  let pagine=[], righe=[];   // pagine = [{b64}] foto del documento, solo per la lettura: non vengono salvate
+  let pagine=[], righe=[], dataFattura=null;   // pagine = [{b64}] foto del documento, solo per la lettura: non vengono salvate
+  // Solo responsabile: confronta subito i prezzi letti con gli ultimi pagati
+  const mostraVariazioni=async()=>{ const fid=$("#fo").value; const box=$("#varPrezzi"); if(!box||!fid) return;
+    const chiavi=righe.filter(r=>Number(r.prezzo)>0).map(r=>chiavePrezzo(fid,r));
+    const prec=await q(sb.from("prezzi").select("chiave,prezzo,data,created_at").in("chiave",chiavi).order("data",{ascending:false}).order("created_at",{ascending:false}));
+    const ultimo={}; prec.forEach(x=>{ if(!ultimo[x.chiave]) ultimo[x.chiave]=x; });
+    const v=righe.filter(r=>Number(r.prezzo)>0).map(r=>{ const u=ultimo[chiavePrezzo(fid,r)]; if(!u||!Number(u.prezzo)) return null;
+      const pct=(Number(r.prezzo)-Number(u.prezzo))/Number(u.prezzo)*100; return Math.abs(pct)<0.5? null : {r,u,pct}; }).filter(Boolean).sort((a,b)=>Math.abs(b.pct)-Math.abs(a.pct));
+    box.innerHTML = v.length? `<div class="banner ${v.some(x=>x.pct>0)?"bad":"ok"}" style="margin-top:10px;display:block"><b>💶 Prezzi cambiati rispetto all'ultimo acquisto</b>
+      ${v.map(x=>`<div style="margin-top:6px">${x.pct>0?"▲":"▼"} ${esc(x.r.prodotto)}: ${euro(x.u.prezzo)} → <b>${euro(x.r.prezzo)}</b> <span class="${x.pct>0?"su_":"giu"}">${x.pct>0?"+":""}${x.pct.toFixed(1)}%</span> <span class="muted">(ultimo ${fmtD(x.u.data)})</span></div>`).join("")}</div>`
+      : prec.length? `<div class="muted" style="margin-top:8px">💶 Prezzi uguali all'ultimo acquisto.</div>` : ""; };
   app.innerHTML = header("Ricevimento merci")+`
-  <div class="row" style="display:block;margin-bottom:6px">
+  <section class="blocco"><h3><span class="nr">1</span>Documento</h3>
     <button class="btn big" id="fotoBtn">📷 Fotografa bolla o fattura</button>
     <input type="file" id="fotoIn" accept="image/*" capture="environment" style="display:none">
     <input type="file" id="fotoGal" accept="image/*" multiple style="display:none">
     <div id="pagBox" style="margin-top:10px"></div>
     <button class="btn sec sm" id="galBtn" style="margin-top:8px">🖼 Scegli dalla galleria (anche più pagine)</button>
     <div class="muted" style="font-size:14px;margin-top:8px">L'app legge fornitore, numero, prodotti e lotti. Controlla sempre prima di salvare.</div>
-    <div id="fotoOut"></div>
-  </div>
+    <div id="fotoOut"></div><div style="height:10px"></div>
+  </section>
+  <section class="blocco"><h3><span class="nr">2</span>Fornitore e prodotti</h3>
   <div class="field"><label>Fornitore</label><select id="fo"><option value="">— scegli —</option>${forn.map(f=>`<option value="${f.id}">${esc(f.ragione_sociale)}</option>`).join("")}</select>
   ${forn.length?"":`<div class="muted" style="margin-top:6px">Nessun fornitore approvato: si aggiungono dal pannello.</div>`}</div>
-  <div class="field"><label>Tipo di merce <span class="muted" style="font-weight:400">(puoi sceglierne più di uno)</span></label><div class="seg" id="mr">${Object.entries(MERCI).map(([k,v])=>`<button data-v="${k}" class="${merci.has(k)?"on":""}">${v.l}</button>`).join("")}</div></div>
-  <div id="tf"></div>
   <div class="field"><label>N. DDT / fattura</label><input id="dd"></div>
   <div class="field"><label>Prodotti</label><input id="pr" placeholder="es. carne macinata, mozzarella"></div>
   <div class="field"><label>Lotti (se non sono sul DDT)</label><input id="lo"></div>
+  </section>
+  <section class="blocco"><h3><span class="nr">3</span>Merce e temperature</h3>
+  <div class="field"><label>Tipo di merce <span class="muted" style="font-weight:400">(puoi sceglierne più di uno)</span></label><div class="seg" id="mr">${Object.entries(MERCI).map(([k,v])=>`<button data-v="${k}" class="${merci.has(k)?"on":""}">${v.l}</button>`).join("")}</div></div>
+  <div id="tf"></div>
+  </section>
+  <section class="blocco"><h3><span class="nr">4</span>Controlli</h3>
   <div class="field"><label>Controlli — tocca se qualcosa NON va</label><div class="checks" id="ck">${CONTROLLI_RIC.map((c,i)=>`<div class="chk" data-i="${i}"><span class="box">✓</span>${esc(c)}</div>`).join("")}</div></div>
   <div class="field"><label>Note</label><input id="no"></div>
-  <div id="esito" style="margin:10px 0"></div>
-  <div class="mfoot"><button class="btn bad" id="rs">Respingi</button><button class="btn ok" id="ac">Accetta</button></div>`;
+  </section>
+  <section class="blocco"><h3><span class="nr">5</span>Esito</h3>
+  <div id="esito" style="margin:0 0 10px"></div>
+  <div class="mfoot" style="margin-top:0;padding-bottom:10px"><button class="btn bad" id="rs">Respingi</button><button class="btn ok" id="ac">Accetta</button></div></section>`;
   // Temperature: una per ogni tipo di merce scelto che ha un limite; controllo automatico dei limiti
   const conLimite=()=>Object.keys(MERCI).filter(k=>merci.has(k) && MERCI[k].max!==null);
-  const num=v=>Number(String(v).replace(",","."));
-  const statoT=k=>{ const v=tv[k]; if(v===undefined||v===""||v==="-") return null; return num(v)<=MERCI[k].max; };
+  const num=v=>Number(String(v).trim().replace(",",".").replace(/^-+/,"-"));
+  const statoT=k=>{ const v=tv[k]; if(v===undefined||v===""||v==="-"||isNaN(num(v))) return null; return num(v)<=MERCI[k].max; };
   const fuoriLimite=()=>conLimite().filter(k=>statoT(k)===false);
   const disegnaTemp=()=>{
     $("#tf").innerHTML = conLimite().map(k=>`<div class="field"><label>Temperatura ${esc(MERCI[k].l.toLowerCase())} (°C) <span class="muted" style="font-weight:400">limite ≤ ${MERCI[k].max} °C</span></label>
@@ -579,8 +735,12 @@ async function viewRicevimento(){
     const temps={}; conLimite().forEach(k=>temps[k]=num(tv[k]));
     const tipi=Object.keys(MERCI).filter(k=>merci.has(k));
     const rec={fornitore_id:$("#fo").value, tipo_merce:tipi.join(","), temperatura: conLimite().length? temps[conLimite()[0]] : null, temperature: conLimite().length? temps : null, ddt:$("#dd").value||null,
-      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:null, righe};
-    await q(sb.from("ricevimenti").insert(rec));
+      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:null, righe: righe.map(({prezzo,...r})=>r)};
+    const [salvato]=await q(sb.from("ricevimenti").insert(rec).select("id"));
+    // prezzi letti dalla fattura: archivio riservato al responsabile
+    const pz=righe.filter(r=>Number(r.prezzo)>0).map(r=>({ricevimento_id:salvato?.id||null, fornitore_id:rec.fornitore_id, chiave:chiavePrezzo(rec.fornitore_id,r),
+      descrizione:r.prodotto, codice:r.codice||null, unita:r.unita||null, prezzo:Number(r.prezzo), data:dataFattura||isoDate(new Date())}));
+    if(pz.length && esito==="accettato"){ const {error}=await sb.from("prezzi").insert(pz); if(error) console.error("prezzi",error); }
     if(esito==="respinto"){ const f=forn.find(x=>x.id===rec.fornitore_id);
       const motivi=[...Object.entries(ctr).filter(([k,v])=>!v).map(([k])=>k), ...fuoriLimite().map(k=>`${MERCI[k].l.toLowerCase()} a ${temps[k]} °C (limite ${MERCI[k].max} °C)`)].filter(Boolean);
       await apriNC("Ricevimento merci", `Merce respinta da ${f?.ragione_sociale||"fornitore"} (DDT ${rec.ddt||"-"}): ${motivi.join("; ")||rec.note||"vedi note"}. Se resta in locale: area "PRODOTTI NON CONFORMI".`); }
@@ -632,11 +792,16 @@ async function viewRicevimento(){
       let fHtml="";
       if(match){ $("#fo").value=match.id; fHtml=`<span class="chip ok">Fornitore: ${esc(match.ragione_sociale)}</span>`; }
       else if(d.fornitore){ fHtml=`<div class="banner warn" style="margin-top:8px">Fornitore non in elenco: <b>${esc(d.fornitore)}</b> <button class="btn sm" id="addF">Aggiungi e seleziona</button></div>`; }
+      $("#fo").onchange=()=>{ if(isResp() && righe.some(r=>Number(r.prezzo)>0)) mostraVariazioni(); };
+      dataFattura=dataDoc(d.data);
+      const conPrezzo=isResp() && righe.some(r=>Number(r.prezzo)>0);
       out.innerHTML=`<div class="banner ok" style="margin-top:10px">Documento letto${pagine.length>1?` (${pagine.length} pagine)`:""}: controlla i campi qui sotto.</div>${fHtml}
-        ${righe.length?`<div style="margin-top:8px">${tab(["Prodotto","Q.tà","Lotto","Scadenza"], righe.map(r=>[r.prodotto, [r.quantita,r.unita].filter(Boolean).join(" "), r.lotto||"", r.scadenza||""]))}</div>`:""}`;
+        ${righe.length?`<div style="margin-top:8px">${tab(conPrezzo?["Prodotto","Q.tà","Lotto","Scadenza","Prezzo"]:["Prodotto","Q.tà","Lotto","Scadenza"], righe.map(r=>{ const b=[r.prodotto, [r.quantita,r.unita].filter(Boolean).join(" "), r.lotto||"", r.scadenza||""]; if(conPrezzo) b.push(Number(r.prezzo)>0?euro(r.prezzo):""); return b; }))}</div>`:""}
+        <div id="varPrezzi"></div>`;
+      if(conPrezzo) mostraVariazioni();
       $("#addF")?.addEventListener("click",async()=>{ const [nuovo]=await q(sb.from("fornitori").insert({ragione_sociale:d.fornitore, stato:"approvato", prodotti: righe.slice(0,5).map(r=>r.prodotto).join(", ")||null}).select());
         forn.push(nuovo); $("#fo").insertAdjacentHTML("beforeend",`<option value="${nuovo.id}">${esc(nuovo.ragione_sociale)}</option>`); $("#fo").value=nuovo.id;
-        $("#addF").closest(".banner").outerHTML=`<span class="chip ok">Fornitore aggiunto: ${esc(nuovo.ragione_sociale)}</span>`; toast("Fornitore aggiunto: completa la scheda dal pannello"); });
+        $("#addF").closest(".banner").outerHTML=`<span class="chip ok">Fornitore aggiunto: ${esc(nuovo.ragione_sociale)}</span>`; toast("Fornitore aggiunto: completa la scheda dal pannello"); $("#fo").onchange(); });
     }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)}<br><button class="btn sm" id="rilegg">↻ Riprova la lettura</button> oppure compila a mano.</div>`;
       $("#rilegg")?.addEventListener("click",()=>leggi()); }
   };
@@ -895,12 +1060,13 @@ const ALTRO = [
 ];
 async function viewAltro(sub){
   if(!sub){
-    app.innerHTML = header("Altro")+`<button class="btn big" style="margin-bottom:14px" onclick="location.hash='#altro/rapporto'">📑 Rapporto per controllo ATS / NAS</button><div class="grid-btns">${ALTRO.map(a=>`<button class="pbtn" onclick="location.hash='#altro/${a.k}'">${a.ic} ${a.t}</button>`).join("")}</div>
+    app.innerHTML = header("Altro")+`<button class="btn big" style="margin-bottom:10px" onclick="location.hash='#altro/rapporto'">📑 Rapporto per controllo ATS / NAS</button>
+    ${isResp()?`<button class="btn sec big" style="margin-bottom:14px" onclick="location.hash='#altro/prezzi'">💶 Controllo prezzi</button>`:""}<div class="grid-btns">${ALTRO.map(a=>`<button class="pbtn" onclick="location.hash='#altro/${a.k}'">${a.ic} ${a.t}</button>`).join("")}</div>
 `;
     return;
   }
   if(sub==="rapporto") return viewRapporto();
-  const t = ALTRO.find(a=>a.k===sub)?.t || "Altro";
+  const t = sub==="prezzi" ? "Controllo prezzi" : (ALTRO.find(a=>a.k===sub)?.t || "Altro");
   app.innerHTML = header(t,"#altro")+`<div id="c"></div>`;
   const c=$("#c");
   if(sub==="registro"||sub==="temperature"||sub==="pulizie"){
@@ -923,13 +1089,8 @@ async function viewAltro(sub){
     };
     $("#dt").onchange=load; load(); return;
   }
-  if(sub==="ricevimenti"){ const [fo,r]=await Promise.all([q(sb.from("fornitori").select("id,ragione_sociale")), q(sb.from("ricevimenti").select("*").order("created_at",{ascending:false}).limit(100))]);
-    c.innerHTML=`<div class="noprint" style="margin-bottom:10px"><button class="btn sm sec" onclick="printDoc()">🖨 Stampa / PDF</button></div>`+tab(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"],
-      r.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",merceTxt(x),tempTxt(x),x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,opName(x.operatore_id)]),
-      S.op.ruolo==="responsabile"? i=>delBtn(r[i].id) : null)
-      +(r.some(x=>x.foto_path)?`<h2 class="noprint">Foto dei documenti</h2><div class="list noprint">${r.filter(x=>x.foto_path).map(x=>`<div class="row"><div class="grow"><div class="ti">${esc(fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"")}</div><div class="su">${fmtDT(x.created_at)} · ${esc(x.ddt||"")}</div></div><button class="btn sm sec" data-foto="${esc(x.foto_path)}">📄 Vedi</button></div>`).join("")}</div>`:"");
-    c.querySelectorAll("[data-foto]").forEach(b=>b.onclick=()=>vediFoto(b.dataset.foto));
-    legaElimina(c,"ricevimenti",r,x=>`${fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"Consegna"} — ${fmtDT(x.created_at)}${x.prodotti?` — ${x.prodotti}`:""}`,()=>viewAltro("ricevimenti")); return; }
+  if(sub==="ricevimenti") return storicoRicevimenti(c);
+  if(sub==="prezzi") return isResp()? viewPrezzi(c) : (c.innerHTML=`<div class="muted">Sezione riservata al responsabile.</div>`);
   if(sub==="nc"){ const r=await q(sb.from("non_conformita").select("*").order("created_at",{ascending:false}).limit(200));
     const resp = S.op.ruolo==="responsabile";
     c.innerHTML = `<div class="list">${r.map(n=>`<div class="row"><div class="grow"><div class="ti">${esc(n.origine)} <span class="chip ${n.stato==="chiusa"?"ok":"bad"}">${n.stato}</span></div>
