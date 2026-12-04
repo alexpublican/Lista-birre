@@ -520,7 +520,7 @@ function nuovaProd(prep, reparto){
 async function viewRicevimento(){
   const forn = await q(sb.from("fornitori").select("*").eq("stato","approvato").order("ragione_sociale"));
   const merci=new Set(["deperibile"]), tv={}; const ctr={}; CONTROLLI_RIC.forEach(c=>ctr[c]=true);
-  let pagine=[], righe=[];   // pagine = [{id, b64}] foto del documento (anche più pagine)
+  let pagine=[], righe=[];   // pagine = [{b64}] foto del documento, solo per la lettura: non vengono salvate
   app.innerHTML = header("Ricevimento merci")+`
   <div class="row" style="display:block;margin-bottom:6px">
     <button class="btn big" id="fotoBtn">📷 Fotografa bolla o fattura</button>
@@ -579,7 +579,7 @@ async function viewRicevimento(){
     const temps={}; conLimite().forEach(k=>temps[k]=num(tv[k]));
     const tipi=Object.keys(MERCI).filter(k=>merci.has(k));
     const rec={fornitore_id:$("#fo").value, tipo_merce:tipi.join(","), temperatura: conLimite().length? temps[conLimite()[0]] : null, temperature: conLimite().length? temps : null, ddt:$("#dd").value||null,
-      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:pagine.length? pagine.map(x=>x.id).join(",") : null, righe};
+      prodotti:$("#pr").value||null, lotti:$("#lo").value||null, controlli:ctr, esito, note:$("#no").value||null, operatore_id:S.op.id, foto_path:null, righe};
     await q(sb.from("ricevimenti").insert(rec));
     if(esito==="respinto"){ const f=forn.find(x=>x.id===rec.fornitore_id);
       const motivi=[...Object.entries(ctr).filter(([k,v])=>!v).map(([k])=>k), ...fuoriLimite().map(k=>`${MERCI[k].l.toLowerCase()} a ${temps[k]} °C (limite ${MERCI[k].max} °C)`)].filter(Boolean);
@@ -595,22 +595,19 @@ async function viewRicevimento(){
       <button data-rm="${i}" style="position:absolute;top:-8px;right:-8px;width:28px;height:28px;border-radius:50%;border:0;background:var(--bad);color:#fff;font-weight:700">✕</button></div>`).join("")}</div>
       <div class="muted" style="font-size:13px;margin-top:4px">${pagine.length} ${pagine.length===1?"pagina":"pagine"} · se il documento continua, fotografa la pagina successiva</div>` : "";
     box.querySelectorAll("[data-pv]").forEach(im=>im.onclick=()=>modal(`<h3>Pagina ${Number(im.dataset.pv)+1}</h3><img src="${im.src}" style="width:100%;border-radius:12px"><div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`));
-    box.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ const [tolta]=pagine.splice(Number(b.dataset.rm),1);
-      sb.from("documenti").delete().eq("id",tolta.id).then(()=>{}); disegnaPagine(); if(pagine.length) leggi(); else $("#fotoOut").innerHTML=""; });
+    box.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{ pagine.splice(Number(b.dataset.rm),1); disegnaPagine(); if(pagine.length) leggi(); else $("#fotoOut").innerHTML=""; });
   };
   const aggiungi=async files=>{
     files=[...files].slice(0, MAXP-pagine.length); if(!files.length) return toast(`Massimo ${MAXP} pagine`,true);
-    const out=$("#fotoOut"); out.innerHTML=`<div class="banner warn" style="margin-top:10px">Salvo la foto…</div>`;
+    const out=$("#fotoOut"); out.innerHTML=`<div class="banner warn" style="margin-top:10px">Preparo la foto…</div>`;
     $("#fotoBtn").disabled=true; $("#galBtn").disabled=true;
     try{
       for(const f of files){
         const b64=await aBase64(await rimpicciolisci(f));
-        const {data:doc,error:upErr}=await sb.from("documenti").insert({mime:"image/jpeg", dati:b64}).select("id").single();
-        if(upErr) throw new Error("Foto non salvata: "+upErr.message);
-        pagine.push({id:doc.id, b64}); disegnaPagine();
+        pagine.push({b64}); disegnaPagine();
       }
       await leggi();
-    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)}${pagine.length?" Le foto già fatte sono salvate.":""} Compila a mano.</div>`; }
+    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)} Compila a mano.</div>`; }
     finally{ $("#fotoBtn").disabled=false; $("#galBtn").disabled=false; }
   };
   // Rilegge tutte le pagine insieme, così il documento è letto per intero
@@ -621,7 +618,7 @@ async function viewRicevimento(){
         body:JSON.stringify({images:pagine.map(x=>({image:x.b64, mime:"image/jpeg"}))})});
       const d=await res.json().catch(()=>({}));
       if(!res.ok) throw new Error((d.detail||"Lettura non riuscita")+` (errore ${res.status})`);
-      if(d.leggibile===false) { out.innerHTML=`<div class="banner warn" style="margin-top:10px">Foto salvata, ma il documento non si legge bene: compila a mano o rifai la foto.</div>`; return; }
+      if(d.leggibile===false) { out.innerHTML=`<div class="banner warn" style="margin-top:10px">Il documento non si legge bene: compila a mano o rifai la foto.</div>`; return; }
       righe=(d.righe||[]).filter(r=>r.prodotto);
       // tipi di merce riconosciuti nel documento
       const cat=[...new Set(righe.map(r=>r.categoria).filter(k=>MERCI[k]))]; if(cat.length) scegliMerci(cat);
@@ -640,7 +637,7 @@ async function viewRicevimento(){
       $("#addF")?.addEventListener("click",async()=>{ const [nuovo]=await q(sb.from("fornitori").insert({ragione_sociale:d.fornitore, stato:"approvato", prodotti: righe.slice(0,5).map(r=>r.prodotto).join(", ")||null}).select());
         forn.push(nuovo); $("#fo").insertAdjacentHTML("beforeend",`<option value="${nuovo.id}">${esc(nuovo.ragione_sociale)}</option>`); $("#fo").value=nuovo.id;
         $("#addF").closest(".banner").outerHTML=`<span class="chip ok">Fornitore aggiunto: ${esc(nuovo.ragione_sociale)}</span>`; toast("Fornitore aggiunto: completa la scheda dal pannello"); });
-    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)}<br>Le foto sono salvate. <button class="btn sm" id="rilegg">↻ Riprova la lettura</button> oppure compila a mano.</div>`;
+    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad" style="margin-top:10px">${esc(err.message||err)}<br><button class="btn sm" id="rilegg">↻ Riprova la lettura</button> oppure compila a mano.</div>`;
       $("#rilegg")?.addEventListener("click",()=>leggi()); }
   };
   $("#fotoBtn").onclick=()=>$("#fotoIn").click();
