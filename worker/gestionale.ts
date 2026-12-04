@@ -8,7 +8,7 @@ import { EmailUnavailable, sendEmail } from "./email";
 const GEST_URL = "https://cbpnoaxlzlhmbgmwvkcg.supabase.co";
 const GEST_KEY = "sb_publishable_1_y2r-vWA9EAgZ3oLpRMCA_zaOe9pS4"; // chiave pubblica, non segreta
 const DEFAULT_MODEL = "gemini-3-flash-preview";
-const FALLBACK_MODEL = "gemini-2.5-flash";
+const MODELLI_LETTURA = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
 const MAX_BASE64 = 8 * 1024 * 1024;
 const MAX_PAGINE = 6;
 const MAX_TOTALE = 18 * 1024 * 1024;
@@ -55,7 +55,8 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
           : "Estrai i dati del documento." },
     ];
     // Modello principale e, se non risponde bene, un modello stabile di riserva
-    const modelli = [...new Set([env.GEMINI_MODEL || DEFAULT_MODEL, FALLBACK_MODEL])];
+    // le quote gratuite sono per modello: se uno è esaurito si passa al successivo
+    const modelli = [...new Set([...MODELLI_LETTURA, env.GEMINI_MODEL || DEFAULT_MODEL])];
     const errori: string[] = [];
     let out: unknown = null;
     for (const model of modelli) {
@@ -68,7 +69,7 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
         errori.push(`${model}: ${msg}`);
       }
     }
-    if (out === null) throw new HttpError(502, `Lettura non riuscita (${errori.map((x) => x.slice(0, 120)).join(" | ")})`);
+    if (out === null) throw new HttpError(502, `Lettura non riuscita (${errori.map((x) => x.slice(0, 90)).join(" | ")})`);
     return json(out);
   } catch (e) {
     if (e instanceof HttpError) return json({ detail: e.detail }, e.status);
