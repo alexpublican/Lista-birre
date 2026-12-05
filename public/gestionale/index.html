@@ -106,6 +106,7 @@ h2{font-size:19px;margin:22px 0 10px}
 .chk.no .box{background:var(--bad);color:#fff}
 .fridges{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 .fr{border:0;text-align:left;background:var(--card);border-radius:14px;padding:14px;box-shadow:0 1px 2px #0002;border-left:8px solid #ccc;cursor:pointer}
+.fr.todo{border-left-color:#bbb;background:#fff;outline:2px dashed #c9bfae;outline-offset:-2px} .fr.todo .v{color:var(--mute)}
 .fr.ok{border-left-color:var(--ok)} .fr.warn{border-left-color:#e8b74a} .fr.bad{border-left-color:var(--bad)} .fr.none{border-left-color:#bbb}
 .fr .n{font-size:13px;color:var(--mute)} .fr .nm{font-weight:700} .fr .v{font-size:28px;font-weight:800;margin-top:6px}
 .modal-bg{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;justify-content:center;z-index:50}
@@ -281,7 +282,9 @@ async function fridgeStatus(){
   const since = new Date(Date.now()-3*864e5).toISOString();
   const lett = await q(sb.from("letture").select("apparecchio_id,valore,created_at").gte("created_at",since).order("created_at",{ascending:false}).limit(2000));
   const last={}; lett.forEach(l=>{ if(!last[l.apparecchio_id]) last[l.apparecchio_id]=l; });
-  return app_.map(a=>({...a, last:last[a.id]||null, lv: last[a.id]? level(a,last[a.id].valore):"none"}));
+  const g0=inizioGiornata();
+  // daFare = nessuna lettura nella giornata lavorativa in corso (dalle 5:00): il frigo va ricompilato ogni giorno
+  return app_.map(a=>({...a, last:last[a.id]||null, lv: last[a.id]? level(a,last[a.id].valore):"none", daFare: !last[a.id] || new Date(last[a.id].created_at)<g0}));
 }
 function level(a, v){
   v=Number(v);
@@ -352,17 +355,17 @@ async function viewHome(){
     puliziePending(),
     raccogliAvvisi()
   ]);
-  const frBad = fr.filter(f=>f.lv==="bad"), frWarn=fr.filter(f=>f.lv==="warn"), frNone=fr.filter(f=>f.lv==="none" && f.tipo!=="bevande");
+  const frBad = fr.filter(f=>f.lv==="bad"), frWarn=fr.filter(f=>f.lv==="warn"), frNone=fr.filter(f=>f.daFare);
   const cuc = prodOggi.filter(p=>p.reparto==="cucina").length;
   const pan = prodOggi.filter(p=>p.reparto==="panini").length;
   const sal = prodOggi.filter(p=>p.reparto==="sala").length;
   $("#ban").innerHTML = pannelloAvvisi(avv);
-  setTimeout(avvisoScaduti, 400);
+  setTimeout(async()=>{ await avvisoScaduti(); promemoriaSera(); }, 400);
   let tiles=[
     {h:"#produzione",ic:"🍲",t:"Produzione cucina",s:`${cuc} etichette oggi`},
     {h:"#panini",ic:"🥪",t:"Produzione panini",s:`${pan} registrati oggi`},
     {h:"#ricevimento",ic:"📦",t:"Ricevimento merci",s:"Controllo consegne"},
-    {h:"#frigo",ic:"🌡️",t:"Frigo",s: frBad.length?`${frBad.length} in allarme`: frWarn.length?`${frWarn.length} da controllare`: frNone.length?`${frNone.length} senza lettura recente`:"Tutti a posto", cls: frBad.length?"alert":frWarn.length?"att":""},
+    {h:"#frigo",ic:"🌡️",t:"Frigo",s: frBad.length?`${frBad.length} in allarme`: frWarn.length?`${frWarn.length} da controllare`: frNone.length?`${frNone.length} da compilare oggi`:"Tutti registrati", cls: frBad.length?"alert":frWarn.length?"att":""},
     {h:"#pulizie",ic:"🧽",t:"Pulizie di oggi",s: pul.todo?`${pul.todo} da fare${pul.scadute.length?` · ${pul.scadute.length} in ritardo`:""}`:"Tutte fatte", cls: pul.scadute.length?"att":""},
     {h:"#segnala",ic:"🚨",t:"Segnala un problema",s:"Guasti, infestanti, prodotti"}
   ];
@@ -492,6 +495,28 @@ function dettaglioPrezzo(a, fn, dopo){
   legaElimina(m,"prezzi",L,x=>`${a.nome}: ${euro(x.prezzo)} del ${fmtD(x.data)}`,()=>{ closeModal(); dopo(); });
 }
 
+// ====== PROMEMORIA DI FINE GIORNATA (dalle 23:00 a fine giornata) ======
+const ORA_PROMEMORIA = 23;
+const oraPromemoria = (d=new Date()) => d.getHours()>=ORA_PROMEMORIA || d.getHours()<ORA_GIORNATA;
+async function compitiDelGiorno(){
+  const [fr, pul] = await Promise.all([fridgeStatus(), puliziePending()]);
+  return {frigo: fr.filter(f=>f.daFare), pulizie: pul.items.filter(i=>i.frequenza==="giornaliera" && !i.fattaOggi)};
+}
+async function promemoriaSera(forza){
+  if(!S.op || $("#mbg") || !oraPromemoria()) return;
+  if(!forza){ let ult=0; try{ ult=Number(localStorage.getItem("gc_prom_"+S.op.id)||0); }catch(e){} if(Date.now()-ult < 60*60e3) return; }
+  const c=await compitiDelGiorno(); if(!c.frigo.length && !c.pulizie.length) return;
+  if($("#mbg") || !["","#home"].includes(location.hash)) return;
+  try{ localStorage.setItem("gc_prom_"+S.op.id, String(Date.now())); }catch(e){}
+  const m=modal(`<h3>📝 Compilazione di fine giornata</h3><p class="muted" style="margin-top:0">Prima di chiudere registra quello che manca di oggi.</p>
+    <div class="list">
+      ${c.frigo.length?`<div class="row cons" data-go="#frigo"><span style="font-size:26px">🌡️</span><div class="grow"><div class="ti">Temperature</div><div class="su">${c.frigo.length} ${c.frigo.length===1?"apparecchio":"apparecchi"} da compilare</div></div><span class="muted">›</span></div>`:`<div class="row"><span style="font-size:26px">🌡️</span><div class="grow"><div class="ti ok">Temperature fatte ✓</div></div></div>`}
+      ${c.pulizie.length?`<div class="row cons" data-go="#pulizie"><span style="font-size:26px">🧽</span><div class="grow"><div class="ti">Pulizie di oggi</div><div class="su">${c.pulizie.length} da segnare: ${esc(c.pulizie.slice(0,3).map(i=>i.descrizione).join(", "))}${c.pulizie.length>3?"…":""}</div></div><span class="muted">›</span></div>`:`<div class="row"><span style="font-size:26px">🧽</span><div class="grow"><div class="ti ok">Pulizie fatte ✓</div></div></div>`}
+    </div><div class="mfoot"><button class="btn sec" onclick="closeModal()">Dopo</button></div>`);
+  m.querySelectorAll("[data-go]").forEach(el=>el.onclick=()=>{ closeModal(); location.hash=el.dataset.go; });
+}
+// app lasciata aperta: controlla ogni 5 minuti se è l'ora del promemoria
+setInterval(()=>{ if(["","#home"].includes(location.hash)) promemoriaSera(); }, 5*60e3);
 // ====== FINE VITA PRODOTTI ======
 // Prodotti attivi scaduti o che scadono entro 24 ore, solo dei reparti dell'operatore
 const ORE_PREAVVISO = 24;
@@ -531,6 +556,10 @@ async function raccogliAvvisi(){
   fr.filter(f=>f.lv==="warn").forEach(f=>add("warn","🌡️",`Frigo n.${f.numero} da controllare`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
   const pul = await puliziePending();
   pul.scadute.forEach(i=>add("warn","🧽",`Pulizia in ritardo: ${i.descrizione}`,`${i.area} · ${i.frequenza} · ultima volta ${fmtDT(i.last.created_at)}`,"#pulizie"));
+  // dalle 23: compiti del giorno ancora da registrare
+  if(oraPromemoria()){ const c=await compitiDelGiorno();
+    if(c.frigo.length) add("warn","📝",`Temperature di oggi: ${c.frigo.length} da compilare`,"Registra le temperature prima di chiudere","#frigo");
+    if(c.pulizie.length) add("warn","📝",`Pulizie di oggi: ${c.pulizie.length} da segnare`,c.pulizie.slice(0,3).map(i=>i.descrizione).join(", ")+(c.pulizie.length>3?"…":""),"#pulizie"); }
   // fine vita di prodotti e preparazioni, per i reparti di chi è collegato
   const now=new Date(), pag={cucina:"#produzione",panini:"#panini",sala:"#sala"};
   (await prodottiInScadenza()).forEach(p=>{ const sc=new Date(p.scade_il);
@@ -872,13 +901,17 @@ async function vediFoto(path){
 
 // ====== FRIGO ======
 async function viewFrigo(){
-  app.innerHTML = header("Frigo e congelatori")+`<div class="muted" style="margin-bottom:10px">Le sonde non sono ancora collegate: tocca un apparecchio per inserire la temperatura letta.</div><div id="c"></div>`;
+  app.innerHTML = header("Frigo e congelatori")+`<div id="tst" style="margin-bottom:10px"></div><div id="c"></div>`;
   const fr = await fridgeStatus();
+  const mancano=fr.filter(f=>f.daFare);
+  $("#tst").innerHTML = mancano.length
+    ? `<div class="banner warn">📝 Da compilare oggi: <b>${mancano.length}</b> su ${fr.length}. Tocca ogni apparecchio e inserisci la temperatura letta.</div>`
+    : `<div class="banner ok">✓ Temperature di oggi tutte registrate.</div>`;
   const zone=[...new Set(fr.map(f=>f.zona))];
   $("#c").innerHTML = zone.map(z=>`<h2>${esc(z)}</h2><div class="fridges">${fr.filter(f=>f.zona===z).map(f=>`
-    <button class="fr ${f.lv}" data-id="${f.id}"><div class="n">n. ${f.numero} · limite ${f.tipo==="congelatore"?"≤ ":"≤ "}${f.limite} °C${f.tipo==="bevande"?" · bevande":""}</div>
-    <div class="nm">${esc(f.nome)}</div><div class="v">${f.last? Number(f.last.valore).toFixed(1)+" °C":"—"}</div>
-    <div class="n">${f.last? ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore):"nessuna lettura"}</div></button>`).join("")}</div>`).join("");
+    <button class="fr ${f.daFare?"todo":f.lv}" data-id="${f.id}"><div class="n">n. ${f.numero} · limite ≤ ${f.limite} °C${f.tipo==="bevande"?" · bevande":""}</div>
+    <div class="nm">${esc(f.nome)}</div><div class="v">${f.daFare? "da compilare" : Number(f.last.valore).toFixed(1)+" °C"}</div>
+    <div class="n">${f.daFare? (f.last?`ultima: ${Number(f.last.valore).toFixed(1)} °C, ${ago(f.last.created_at)}`:"nessuna lettura") : ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore)}</div></button>`).join("")}</div>`).join("");
   app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>lettura(fr.find(f=>f.id===b.dataset.id)));
 }
 function lettura(a){
