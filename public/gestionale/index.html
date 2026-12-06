@@ -930,6 +930,7 @@ function nuovaProd(prep, reparto){
   const unita = reparto==="panini" ? ["pz"] : reparto==="sala" ? ["pz","vasetti","sacchetti","vaschette"] : ["porz.","kg","vaschette","pz"];
   let tipo = reparto==="sala" ? (prep.tipo_base||"aperto") : "fresco", qta = reparto==="cucina"?"":1, un=unita[0], copie=1;
   const m = modal(`<h3>${esc(prep.nome)}</h3>
+  <div id="aperti"></div>
   ${reparto==="sala"?`<div class="field"><label>Nome sull'etichetta</label><input id="nm" value="${esc(/altro/i.test(prep.nome)?"":prep.nome)}" placeholder="es. Maionese, Ketchup…"></div>`:""}
   <div class="field"><label>Tipo</label><div class="seg" id="tp">${tipi.map(t=>`<button data-v="${t}" class="${t===tipo?"on":""}">${reparto==="sala"&&t==="fresco"?"Preparato / tagliato":TIPI_PROD[t]}</button>`).join("")}</div></div>
   <div class="field"><label>Quantità</label><div class="stepper"><button id="mn">−</button><input id="qt" inputmode="decimal" value="${qta}"><button id="pl">+</button>
@@ -952,7 +953,27 @@ function nuovaProd(prep, reparto){
   m.querySelector("#ltm").onclick=()=>sceltaLotti(m, prev);
   prev();
   m.querySelector("#x").onclick=closeModal;
+  // Lotti dello stesso prodotto ancora attivi: si chiudono (finito / buttato) insieme alla nuova etichetta
+  const scelte={};
+  (async()=>{
+    let qy=sb.from("produzioni").select("id,codice,nome,tipo,quantita,unita,prodotta_il,scade_il").eq("stato","attivo").eq("reparto",reparto).order("prodotta_il");
+    qy = prep.id? qy.eq("preparazione_id",prep.id) : qy.eq("nome",prep.nome);
+    const L=await q(qy); const box=m.querySelector("#aperti"); if(!L.length||!box) return;
+    const now=new Date();
+    box.innerHTML=`<div class="banner warn" style="display:block;margin-bottom:12px"><b>Ancora in frigo di questo prodotto (${L.length})</b>
+      <div class="muted" style="font-size:14px;margin:2px 0 6px">Scegli cosa fare dei lotti precedenti: si chiudono quando salvi la nuova etichetta.</div>
+      ${L.map(p=>{ const sc=p.scade_il&&new Date(p.scade_il)<now; return `<div style="padding:8px 0;border-top:1px solid #0001">
+        <div><b style="font-family:ui-monospace,Menlo,monospace">${esc(p.codice||"")}</b> ${esc(p.nome)} · ${esc(TIPI_PROD[p.tipo]||"")} · ${fmtDT(p.prodotta_il)}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""} ${sc?`<span class="chip bad">scaduto</span>`:""}</div>
+        <div class="seg" data-ap="${p.id}" style="margin-top:6px"><button data-v="" class="on">Lascia</button><button data-v="consumato">✓ Finito</button><button data-v="eliminato">🗑 Buttato</button></div></div>`; }).join("")}
+      ${L.length>1?`<button class="btn sm sec" id="tuttiFin" style="margin-top:6px">✓ Tutti finiti</button>`:""}</div>`;
+    const imposta=(g,v)=>{ scelte[g.dataset.ap]=v; g.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x.dataset.v===v)); };
+    box.querySelectorAll("[data-ap]").forEach(g=>g.querySelectorAll("button").forEach(b=>b.onclick=()=>imposta(g,b.dataset.v)));
+    box.querySelector("#tuttiFin")?.addEventListener("click",()=>box.querySelectorAll("[data-ap]").forEach(g=>imposta(g,"consumato")));
+  })();
   m.querySelector("#sv").onclick=async()=>{ const d=draft(); const [row]=await q(sb.from("produzioni").insert(d).select());
+    const daChiudere=Object.entries(scelte).filter(([id,v])=>v);
+    for(const [id,v] of daChiudere) await sb.from("produzioni").update({stato:v, chiusa_il:new Date().toISOString()}).eq("id",id);
+    if(daChiudere.length) toast(`Chiusi ${daChiudere.length} lotti precedenti`);
     closeModal(); toast("Registrato"); const n=Number(m.querySelector("#cp").value)||1; if(n>0) printLabel(row,n); viewProduzione(reparto); };
 }
 
