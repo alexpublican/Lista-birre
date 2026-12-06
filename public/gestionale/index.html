@@ -429,6 +429,57 @@ function dettaglioRic(x, fn, dopo){
   if(isResp()) legaElimina(m,"ricevimenti",[x],y=>`${fn(y.fornitore_id)} — ${fmtDT(y.created_at)}`,()=>{ closeModal(); dopo(); });
 }
 
+// ====== STORICO FORNITORI (consegne + variazioni prezzi per il responsabile) ======
+async function viewFornitori(id){
+  if(id) return schedaFornitore(id);
+  app.innerHTML = header("Storico fornitori","#altro")+`<input id="fc" placeholder="🔎 Cerca fornitore…" style="width:100%;padding:12px;border:2px solid var(--line);border-radius:12px;font-size:17px"><div class="list" id="fl" style="margin-top:10px"><div class="muted">Carico…</div></div>`;
+  const [fo, ric, nuove] = await Promise.all([
+    q(sb.from("fornitori").select("*").order("ragione_sociale")),
+    q(sb.from("ricevimenti").select("fornitore_id,created_at,esito").gte("created_at",new Date(Date.now()-365*864e5).toISOString()).limit(5000)),
+    isResp()? q(sb.from("prezzi").select("fornitore_id,variazione").eq("vista",false).not("variazione","is",null)) : Promise.resolve([])]);
+  const info=f=>{ const r=ric.filter(x=>x.fornitore_id===f.id); const ult=r.map(x=>x.created_at).sort().pop();
+    const nv=nuove.filter(x=>x.fornitore_id===f.id && Math.abs(Number(x.variazione))>=3); return {n:r.length, resp:r.filter(x=>x.esito==="respinto").length, ult, nv}; };
+  const L=fo.map(f=>({f, ...info(f)})).sort((a,b)=>(b.nv.length-a.nv.length)||String(b.ult||"").localeCompare(String(a.ult||"")));
+  const draw=()=>{ const t=normTxt($("#fc").value);
+    $("#fl").innerHTML=L.filter(x=>!t||normTxt(x.f.ragione_sociale+" "+(x.f.prodotti||"")).includes(t)).map(x=>`<div class="row cons" data-f="${x.f.id}"><div class="grow"><div class="ti">${esc(x.f.ragione_sociale)}</div>
+      <div class="su">${x.n} consegne in 12 mesi${x.resp?` · ${x.resp} respinte`:""}${x.ult?` · ultima ${fmtD(x.ult)}`:""}</div></div>
+      ${x.nv.length?`<span class="chip bad">💶 ${x.nv.length} ${x.nv.length===1?"variazione":"variazioni"}</span>`:""}<span class="muted">›</span></div>`).join("")||`<div class="muted">Nessun fornitore.</div>`;
+    $("#fl").querySelectorAll("[data-f]").forEach(el=>el.onclick=()=>location.hash=`#altro/fornitori~${el.dataset.f}`); };
+  $("#fc").oninput=draw; draw();
+}
+async function schedaFornitore(id){
+  app.innerHTML = header("Fornitore","#altro/fornitori")+`<div id="c"><div class="muted">Carico…</div></div>`;
+  const [fo, ric, pz] = await Promise.all([
+    q(sb.from("fornitori").select("*").eq("id",id)),
+    q(sb.from("ricevimenti").select("*").eq("fornitore_id",id).order("created_at",{ascending:false}).limit(300)),
+    isResp()? tutte(()=>sb.from("prezzi").select("*").eq("fornitore_id",id).order("data")) : Promise.resolve([])]);
+  const f=fo[0]; if(!f){ $("#c").innerHTML=`<div class="muted">Fornitore non trovato.</div>`; return; }
+  const fn=()=>f.ragione_sociale;
+  const varz=pz.filter(x=>x.variazione!==null && Math.abs(Number(x.variazione))>=0.5).sort((a,b)=>b.data.localeCompare(a.data)||b.created_at.localeCompare(a.created_at));
+  const nuove=varz.filter(x=>!x.vista);
+  const A=analisiPrezzi(pz);
+  const freccia=v=>`<span class="${v>0?"su_":"giu"}">${v>0?"▲ +":"▼ "}${Number(v).toFixed(1)}%</span>`;
+  $("#c").innerHTML=`<h2 style="margin-top:0">${esc(f.ragione_sociale)}</h2>
+    <div class="muted">${[f.prodotti,f.referente,f.telefono,f.email].filter(Boolean).map(esc).join(" · ")||"&nbsp;"}</div>
+    <div class="kpi" style="margin:12px 0"><div><b>${ric.length}</b>consegne</div><div><b>${ric.filter(x=>x.esito==="respinto").length}</b>respinte</div><div><b>${ric[0]?fmtD(ric[0].created_at):"—"}</b>ultima consegna</div>${isResp()?`<div><b>${A.length}</b>articoli con prezzo</div>`:""}</div>
+    ${isResp()?`
+    <details class="sez" open><summary>💶 Storico variazioni prezzi<span class="n">${nuove.length?`<span class="chip bad">${nuove.length} nuove</span> `:""}${varz.length}</span></summary><div class="in">
+      ${varz.length?`<div class="list">${varz.map(x=>`<div class="row cons" data-k="${esc(x.chiave)}"><div class="grow"><div class="ti">${!x.vista?`<span class="chip bad">nuova</span> `:""}${esc(x.descrizione)}</div>
+        <div class="su">${fmtD(x.data)} · ${euro(x.prezzo_prec)} → <b>${euro(x.prezzo)}</b>${x.unita?` / ${esc(x.unita)}`:""}</div></div><div style="font-size:17px">${freccia(x.variazione)}</div></div>`).join("")}</div>`
+        :`<div class="muted">Nessuna variazione registrata. I prezzi si raccolgono dalle fatture caricate con la foto.</div>`}</div></details>
+    <details class="sez"><summary>📋 Articoli e ultimi prezzi<span class="n">${A.length}</span></summary><div class="in">
+      ${A.length?`<div class="list">${A.sort((a,b)=>a.nome.localeCompare(b.nome)).map(a=>`<div class="row cons" data-k="${esc(a.chiave)}"><div class="grow"><div class="ti">${esc(a.nome)}</div><div class="su">${a.storia.length} acquisti · ultimo ${fmtD(a.ult.data)}</div></div>
+        <div style="text-align:right"><b>${euro(a.ult.prezzo)}</b>${a.unita?`<div class="su">/ ${esc(a.unita)}</div>`:""}</div></div>`).join("")}</div>`:`<div class="muted">Nessun prezzo registrato.</div>`}</div></details>`:""}
+    <details class="sez"${isResp()?"":" open"}><summary>📦 Consegne<span class="n">${ric.length}</span></summary><div class="in">
+      ${ric.length?`<div class="list">${ric.map(x=>{ const d=new Date(x.created_at); return `<div class="row cons" data-r="${x.id}"><div class="dt"><b>${d.getDate()}</b><span>${d.toLocaleDateString("it-IT",{month:"short",year:"2-digit"})}</span></div>
+        <div class="grow"><div class="ti">${esc(x.ddt||"Consegna")}</div><div class="su">${esc(merceTxt(x))}${tempTxt(x)!==""?` · ${esc(tempTxt(x))} °C`:""}</div>${x.prodotti?`<div class="su" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60vw">${esc(x.prodotti)}</div>`:""}</div>
+        <span class="chip ${x.esito==="respinto"?"bad":"ok"}">${x.esito==="respinto"?"respinta":"ok"}</span></div>`; }).join("")}</div>`:`<div class="muted">Nessuna consegna registrata.</div>`}</div></details>`;
+  $("#c").querySelectorAll("[data-r]").forEach(el=>el.onclick=()=>dettaglioRic(ric.find(x=>x.id===el.dataset.r), fn, ()=>schedaFornitore(id)));
+  $("#c").querySelectorAll("[data-k]").forEach(el=>el.onclick=()=>{ const a=A.find(z=>z.chiave===el.dataset.k); if(a) dettaglioPrezzo(a, fn, ()=>schedaFornitore(id)); });
+  // aperte qui, le variazioni nuove escono dagli avvisi e restano nello storico
+  if(nuove.length) sb.from("prezzi").update({vista:true}).in("id",nuove.map(x=>x.id)).then(()=>{});
+}
+
 // ====== CONTROLLO PREZZI (solo responsabile) ======
 function analisiPrezzi(rows){
   const g={}; rows.forEach(x=>(g[x.chiave]=g[x.chiave]||[]).push(x));
@@ -491,7 +542,7 @@ function dettaglioPrezzo(a, fn, dopo){
     <div style="margin-top:10px">${tab(["Data","Prezzo","Variazione"], [...L].reverse().map((x,i,arr)=>{ const p=arr[i+1]; const v=p&&Number(p.prezzo)? (Number(x.prezzo)-Number(p.prezzo))/Number(p.prezzo)*100 : null;
       return [fmtD(x.data), euro(x.prezzo), v===null||Math.abs(v)<0.05? "" : `${v>0?"▲ +":"▼ "}${v.toFixed(1)}%`]; }), i=>delBtn([...L].reverse()[i].id))}</div>
     <p class="muted" style="font-size:13px">Il 🗑 toglie un prezzo letto male.</p>
-    <div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`);
+    <div class="mfoot">${a.fornitore_id&&!location.hash.includes("fornitori~")?`<button class="btn sec" onclick="closeModal();location.hash='#altro/fornitori~${a.fornitore_id}'">🚚 Fornitore</button>`:""}<button class="btn" onclick="closeModal()">Chiudi</button></div>`);
   legaElimina(m,"prezzi",L,x=>`${a.nome}: ${euro(x.prezzo)} del ${fmtD(x.data)}`,()=>{ closeModal(); dopo(); });
 }
 
@@ -574,10 +625,12 @@ async function raccogliAvvisi(){
   nc.forEach(n=>add("warn","⚠️",`Non conformità: ${n.origine||"segnalazione"}`,`${n.descrizione||""} · ${fmtD(n.created_at)}`,"#altro/nc"));
   scad.filter(x=>stScad(x)==="bad").forEach(x=>add("warn","🗓️",`Scadenza superata: ${x.descrizione}`,x.ultima_data?`ultima volta il ${fmtD(x.ultima_data)}`:"mai registrata","#altro/scadenze"));
   ops.filter(o=>o.attestato_scadenza && new Date(o.attestato_scadenza)<now).forEach(o=>add("warn","👥",`Attestato scaduto: ${o.nome}`,`scaduto il ${fmtD(o.attestato_scadenza)}`,"#altro/personale"));
+  // variazioni di prezzo non ancora aperte (solo responsabile): una volta aperte restano nello storico del fornitore
   if(isResp()){ try{
-    const pz=await q(sb.from("prezzi").select("*").gte("data",isoDate(new Date(Date.now()-400*864e5))).order("data"));
-    analisiPrezzi(pz).filter(a=>a.pct!==null && Math.abs(a.pct)>=3 && (Date.now()-new Date(a.ult.created_at))<=7*864e5).forEach(a=>
-      add("warn", a.pct>0?"📈":"📉", `${a.pct>0?"Aumento":"Calo"} prezzo: ${a.nome} ${a.pct>0?"+":""}${a.pct.toFixed(1)}%`, `${euro(a.prec.prezzo)} → ${euro(a.ult.prezzo)} · ${fmtD(a.ult.data)}`, "#altro/prezzi"));
+    const pz=await q(sb.from("prezzi").select("id,descrizione,fornitore_id,prezzo,prezzo_prec,variazione,data,unita").eq("vista",false).not("variazione","is",null).order("data",{ascending:false}).limit(30));
+    pz.filter(x=>Math.abs(Number(x.variazione))>=3).forEach(x=>out.push({lv:"warn", ic:Number(x.variazione)>0?"📈":"📉",
+      t:`${Number(x.variazione)>0?"Aumento":"Calo"} prezzo: ${x.descrizione} ${Number(x.variazione)>0?"+":""}${Number(x.variazione).toFixed(1)}%`,
+      d:`${euro(x.prezzo_prec)} → ${euro(x.prezzo)}${x.unita?` / ${x.unita}`:""} · ${fmtD(x.data)}`, h:`#altro/fornitori~${x.fornitore_id}`, prezzo:x}));
   }catch(e){} }
   return out.sort((a,b)=>(a.lv==="bad"?0:1)-(b.lv==="bad"?0:1));
 }
@@ -591,13 +644,14 @@ function pannelloAvvisi(avv){
 async function viewAvvisi(){
   app.innerHTML = header("Avvisi")+`<div id="c"><div class="muted">Carico…</div></div>`;
   const avv = await raccogliAvvisi();
-  const riga = a=>a.prod? rigaProd(a) : `<div class="row"><span style="font-size:24px">${a.ic}</span><div class="grow"><div class="ti ${a.lv}">${esc(a.t)}</div><div class="su">${esc(a.d||"")}</div></div>
+  const riga = a=>a.prod? rigaProd(a) : a.prezzo? `<div class="row cons" data-vedi="${a.prezzo.id}" data-h="${a.h}"><span style="font-size:24px">${a.ic}</span><div class="grow"><div class="ti ${a.lv}">${esc(a.t)}</div><div class="su">${esc(a.d||"")}</div></div><button class="btn sm sec">Apri</button></div>` : `<div class="row"><span style="font-size:24px">${a.ic}</span><div class="grow"><div class="ti ${a.lv}">${esc(a.t)}</div><div class="su">${esc(a.d||"")}</div></div>
     <button class="btn sm sec" onclick="location.hash='${a.h}'">Apri</button></div>`;
   const urg=avv.filter(a=>a.lv==="bad"), ctr=avv.filter(a=>a.lv!=="bad");
   $("#c").innerHTML = !avv.length? `<div class="avvisi ok">✓ Nessun avviso. Tutto in ordine.</div>` :
     (urg.length?`<h2 class="bad">Urgenti</h2><div class="list">${urg.map(riga).join("")}</div>`:"")+
     (ctr.length?`<h2>Da controllare</h2><div class="list">${ctr.map(riga).join("")}</div>`:"");
   legaChiusura($("#c"), ()=>viewAvvisi());
+  $("#c").querySelectorAll("[data-vedi]").forEach(el=>el.onclick=async()=>{ await sb.from("prezzi").update({vista:true}).eq("id",el.dataset.vedi); location.hash=el.dataset.h; });
 }
 
 // ====== PRODUZIONE / PANINI ======
@@ -1121,7 +1175,7 @@ function viewSegnala(){
 
 // ====== ALTRO ======
 const ALTRO = [
-  {k:"registro",t:"Registro produzioni",ic:"📋"},{k:"temperature",t:"Storico temperature",ic:"🌡️"},{k:"ricevimenti",t:"Storico ricevimenti",ic:"📦"},
+  {k:"registro",t:"Registro produzioni",ic:"📋"},{k:"temperature",t:"Storico temperature",ic:"🌡️"},{k:"ricevimenti",t:"Storico ricevimenti",ic:"📦"},{k:"fornitori",t:"Storico fornitori",ic:"🚚"},
   {k:"nc",t:"Non conformità",ic:"⚠️"},{k:"scadenze",t:"Manutenzioni, analisi, disinfestazione",ic:"🗓️"},{k:"rintraccia",t:"Rintracciabilità / richiamo lotto",ic:"🔎"},
   {k:"allergeni",t:"Tabella allergeni",ic:"🌾"},{k:"pulizie",t:"Storico pulizie",ic:"🧽"},{k:"personale",t:"Personale e attestati",ic:"👥"}
 ];
@@ -1133,6 +1187,7 @@ async function viewAltro(sub){
     return;
   }
   if(sub==="rapporto") return viewRapporto();
+  if(sub.startsWith("fornitori")) return viewFornitori(sub.split("~")[1]);
   const t = sub==="prezzi" ? "Controllo prezzi" : (ALTRO.find(a=>a.k===sub)?.t || "Altro");
   app.innerHTML = header(t,"#altro")+`<div id="c"></div>`;
   const c=$("#c");
