@@ -497,6 +497,133 @@ async function schedaFornitore(id){
   if(nuove.length) sb.from("prezzi").update({vista:true}).in("id",nuove.map(x=>x.id)).then(()=>{});
 }
 
+// ====== IMPORT FATTURE ELETTRONICHE (XML / P7M / ZIP dal cassetto fiscale) ======
+function caricaScript(url){ return new Promise((ok,ko)=>{ const s=document.createElement("script"); s.src=url; s.onload=ok; s.onerror=()=>ko(new Error("Libreria non caricata: controlla la connessione")); document.head.appendChild(s); }); }
+// estrae l'XML da un file firmato .p7m (CAdES): legge la struttura ASN.1 e unisce i pezzi del contenuto
+function xmlDaP7m(bytes){
+  if(bytes[0]!==0x30){ // a volte il .p7m è in base64
+    const t=new TextDecoder("latin1").decode(bytes).replace(/-----[^-]+-----/g,"").replace(/\s+/g,"");
+    try{ const b=atob(t); bytes=Uint8Array.from(b,c=>c.charCodeAt(0)); }catch(e){}
+  }
+  const dec=new TextDecoder("utf-8");
+  function len(i){ let l=bytes[i]; if(l<0x80) return [l,i+1]; if(l===0x80) return [-1,i+1]; const n=l&0x7f; l=0; for(let k=0;k<n;k++) l=l*256+bytes[i+1+k]; return [l,i+1+n]; }
+  // restituisce [fine, contenuto unito delle OCTET STRING] del nodo che inizia in i
+  function nodo(i, raccogli){
+    const tag=bytes[i]; const cons=(tag&0x20)!==0; let [l,j]=len(i+1);
+    const parti=[];
+    if(!cons){ const fine=j+l; if(raccogli && (tag&0x1f)===0x04) parti.push(bytes.subarray(j,fine)); return [fine,parti]; }
+    const dentroOctet = raccogli || (tag&0x1f)===0x04;
+    if(l===-1){ while(!(bytes[j]===0&&bytes[j+1]===0)){ const [f,pp]=nodo(j,dentroOctet); if((tag&0x1f)===0x04||raccogli) parti.push(...pp); else parti.push(...pp); j=f; } return [j+2,parti]; }
+    const fine=j+l; while(j<fine){ const [f,pp]=nodo(j,dentroOctet); parti.push(...pp); j=f; } return [fine,parti];
+  }
+  // cerca la prima OCTET STRING (anche spezzata) che contiene la fattura
+  function cerca(i, fine){
+    while(i<fine){
+      const tag=bytes[i]; const [l,j]=len(i+1);
+      if((tag&0x1f)===0x04){ const [f,parti]=nodo(i,true); const tot=new Uint8Array(parti.reduce((n,p)=>n+p.length,0)); let o=0; parti.forEach(p=>{tot.set(p,o);o+=p.length;});
+        const t=dec.decode(tot); if(/FatturaElettronica/.test(t)) return t; i=f; continue; }
+      if(tag&0x20){ const e = l===-1? fine : j+l; const r=cerca(j, e); if(r) return r; if(l===-1){ return null; } i=j+l; continue; }
+      i = j + (l<0?0:l);
+    }
+    return null;
+  }
+  try{ const r=cerca(0, bytes.length); if(r) return r; }catch(e){}
+  // ultima spiaggia: testo grezzo tra <?xml ... </...FatturaElettronica>
+  const t=new TextDecoder("latin1").decode(bytes); const a=t.indexOf("<?xml"), b=t.search(/<\/(\w+:)?FatturaElettronica>/);
+  if(a>=0&&b>a){ const m=t.slice(b).match(/^<\/(\w+:)?FatturaElettronica>/); return t.slice(a,b+m[0].length); }
+  return null;
+}
+const tagN=(el,n)=>el? [...el.getElementsByTagNameNS("*",n)] : [];
+const tag1=(el,n)=>tagN(el,n)[0]||null;
+const txt=(el,n)=>{ const x=tag1(el,n); return x? x.textContent.trim() : ""; };
+const numX=v=>{ const n=Number(String(v||"").replace(",",".")); return isFinite(n)? n : null; };
+function leggiFatturaXML(testo){
+  const doc=new DOMParser().parseFromString(testo.replace(/^﻿/,""),"application/xml");
+  if(doc.getElementsByTagName("parsererror").length) throw new Error("XML non valido");
+  const root=tag1(doc,"FatturaElettronicaHeader")?.parentNode; if(!root) throw new Error("non è una fattura elettronica");
+  const ced=tag1(doc,"CedentePrestatore");
+  const piva=(txt(tag1(ced,"IdFiscaleIVA"),"IdPaese")||"")+txt(tag1(ced,"IdFiscaleIVA"),"IdCodice") || txt(ced,"CodiceFiscale");
+  const an=tag1(ced,"Anagrafica");
+  const nome=txt(an,"Denominazione") || [txt(an,"Nome"),txt(an,"Cognome")].filter(Boolean).join(" ");
+  return tagN(doc,"FatturaElettronicaBody").map(body=>{
+    const dg=tag1(body,"DatiGeneraliDocumento");
+    const righe=tagN(body,"DettaglioLinee").map(l=>{
+      const q=numX(txt(l,"Quantita")), pu=numX(txt(l,"PrezzoUnitario")), pt=numX(txt(l,"PrezzoTotale"));
+      const tipo=txt(l,"TipoCessionePrestazione");   // SC sconto, PR premio, AB abbuono, AC spesa accessoria
+      const cod=tagN(l,"CodiceArticolo").map(c=>txt(c,"CodiceValore")).find(Boolean)||"";
+      // prezzo netto unitario: totale riga / quantità (comprende gli sconti di riga)
+      const netto = q&&q>0&&pt!==null ? pt/q : pu;
+      return {prodotto:txt(l,"Descrizione").replace(/\s+/g," "), codice:cod, quantita:q, unita:txt(l,"UnitaMisura"), prezzo: netto!==null? Math.round(netto*10000)/10000 : null, tipo};
+    }).filter(r=>!r.tipo && r.prodotto && r.prezzo>0);
+    return {piva, nome, tipoDoc:txt(dg,"TipoDocumento"), numero:txt(dg,"Numero"), data:txt(dg,"Data").slice(0,10), righe};
+  });
+}
+async function fileInFatture(file){
+  const nome=file.name.toLowerCase(), buf=new Uint8Array(await file.arrayBuffer()), out=[];
+  const da=(n,b)=>{ n=n.toLowerCase(); if(/metadato|_mt_|\.pdf$|\.html?$/.test(n)) return;
+    if(n.endsWith(".p7m")){ const x=xmlDaP7m(b); if(x) out.push({nome:n,xml:x}); else out.push({nome:n,err:"firma non leggibile"}); }
+    else if(n.endsWith(".xml")) out.push({nome:n,xml:new TextDecoder("utf-8").decode(b)}); };
+  if(nome.endsWith(".zip")){
+    if(!window.fflate) await caricaScript("https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js");
+    const files=fflate.unzipSync(buf);
+    for(const [n,b] of Object.entries(files)){ if(n.toLowerCase().endsWith(".zip")){ const inner=fflate.unzipSync(b); Object.entries(inner).forEach(([n2,b2])=>da(n2,b2)); } else da(n,b); }
+  } else da(nome,buf);
+  return out;
+}
+function importaFatture(dopo){
+  const m=modal(`<h3>📥 Importa fatture elettroniche</h3>
+    <p class="muted" style="margin-top:0">Dal portale <b>Fatture e Corrispettivi</b> dell'Agenzia delle Entrate scarica le <b>fatture ricevute</b> (anche lo ZIP del download massivo) e caricale qui: file <b>.xml</b>, <b>.p7m</b> o <b>.zip</b>, anche tanti insieme. I prezzi entrano nel controllo prezzi; le fatture già importate vengono saltate.</p>
+    <input type="file" id="fx" accept=".xml,.p7m,.zip,application/xml,text/xml,application/zip" multiple style="display:none">
+    <button class="btn big" id="fsel">Scegli i file</button>
+    <div id="fout" style="margin-top:12px"></div>
+    <div class="mfoot"><button class="btn sec" id="fch">Chiudi</button></div>`);
+  let fatto=false;
+  m.querySelector("#fch").onclick=()=>{ closeModal(); if(fatto) dopo&&dopo(); };
+  m.querySelector("#fsel").onclick=()=>m.querySelector("#fx").click();
+  m.querySelector("#fx").onchange=async e=>{
+    const files=[...e.target.files]; e.target.value=""; if(!files.length) return;
+    const out=m.querySelector("#fout"), log=t=>out.innerHTML=`<div class="banner warn">${t}</div>`;
+    m.querySelector("#fsel").disabled=true;
+    try{
+      log("Leggo i file…");
+      const docs=[]; for(const f of files) docs.push(...await fileInFatture(f));
+      const fatture=[], errori=[];
+      docs.forEach(d=>{ if(d.err) return errori.push(`${d.nome}: ${d.err}`); try{ fatture.push(...leggiFatturaXML(d.xml).map(x=>({...x,file:d.nome}))); }catch(err){ errori.push(`${d.nome}: ${err.message}`); } });
+      const valide=fatture.filter(f=>!/^TD0[45]$/.test(f.tipoDoc) && f.data && f.numero && f.piva);
+      const note=fatture.length-valide.length;
+      log(`Trovate ${valide.length} fatture: controllo quelle già importate…`);
+      const [gia, forn] = await Promise.all([q(sb.from("fatture_importate").select("partita_iva,numero,data")), q(sb.from("fornitori").select("*"))]);
+      const k=f=>`${f.piva}|${f.numero}|${f.data}`, giaS=new Set(gia.map(g=>`${g.partita_iva}|${g.numero}|${g.data}`));
+      // stessa fattura due volte nella selezione (es. .xml e .p7m): la tengo una volta sola
+      const nuove=valide.filter(f=>{ if(giaS.has(k(f))) return false; giaS.add(k(f)); return true; }).sort((a,b)=>a.data.localeCompare(b.data));
+      const doppie=valide.length-nuove.length;
+      const creati=[]; let righeTot=0, i=0;
+      const pivaN=x=>String(x||"").toUpperCase().replace(/^IT/,"").replace(/\W/g,"");
+      for(const f of nuove){
+        i++; log(`Importo ${i} di ${nuove.length}: ${esc(f.nome)} n. ${esc(f.numero)} del ${fmtD(f.data)}…`);
+        let fo=forn.find(x=>x.partita_iva && pivaN(x.partita_iva)===pivaN(f.piva)) || forn.find(x=>normTxt(x.ragione_sociale)===normTxt(f.nome));
+        if(!fo){ const [n]=await q(sb.from("fornitori").insert({ragione_sociale:f.nome||f.piva, partita_iva:f.piva, stato:"approvato"}).select()); fo=n; forn.push(n); creati.push(n.ragione_sociale); }
+        else if(!fo.partita_iva){ sb.from("fornitori").update({partita_iva:f.piva}).eq("id",fo.id).then(()=>{}); fo.partita_iva=f.piva; }
+        const vecchia=(Date.now()-new Date(f.data))>30*864e5;
+        const pz=f.righe.map(r=>({fornitore_id:fo.id, chiave:chiavePrezzo(fo.id,r), descrizione:r.prodotto.slice(0,200), codice:r.codice||null, unita:r.unita||null, prezzo:r.prezzo, data:f.data, vista:vecchia||undefined}));
+        for(let a=0;a<pz.length;a+=200){ const {error}=await sb.from("prezzi").insert(pz.slice(a,a+200)); if(error) throw new Error(error.message); }
+        await q(sb.from("fatture_importate").insert({partita_iva:f.piva, numero:f.numero, data:f.data, fornitore_id:fo.id, righe:pz.length}));
+        righeTot+=pz.length;
+      }
+      if(nuove.length) await sb.rpc("gc_ricalcola_prezzi");
+      fatto=nuove.length>0;
+      out.innerHTML=`<div class="banner ok" style="display:block"><b>Importazione completata</b><br>
+        ${nuove.length} fatture nuove · ${righeTot} prezzi registrati<br>
+        ${doppie?`${doppie} già importate o doppie (saltate)<br>`:""}
+        ${note?`${note} note di credito o documenti senza dati (saltati)<br>`:""}
+        ${creati.length?`Fornitori aggiunti: ${esc(creati.join(", "))}<br>`:""}</div>
+        ${errori.length?`<div class="banner bad" style="display:block;margin-top:8px"><b>Non letti (${errori.length}):</b><br>${errori.slice(0,8).map(esc).join("<br>")}${errori.length>8?"<br>…":""}</div>`:""}
+        <p class="muted">Le variazioni delle fatture più vecchie di 30 giorni vanno direttamente nello storico, senza avvisi.</p>`;
+    }catch(err){ console.error(err); out.innerHTML=`<div class="banner bad">Errore: ${esc(err.message||err)}</div>`; }
+    finally{ m.querySelector("#fsel").disabled=false; }
+  };
+}
+
 // ====== CONTROLLO PREZZI (solo responsabile) ======
 function analisiPrezzi(rows){
   const g={}; rows.forEach(x=>(g[x.chiave]=g[x.chiave]||[]).push(x));
@@ -512,11 +639,13 @@ async function viewPrezzi(c){
     tutte(()=>sb.from("prezzi").select("*").gte("data",isoDate(new Date(Date.now()-730*864e5))).order("data"))]);
   const fn=id=>fo.find(f=>f.id===id)?.ragione_sociale||"—";
   const A=analisiPrezzi(rows);
-  if(!A.length){ c.innerHTML=`<div class="hint">Ancora nessun prezzo. I prezzi si raccolgono da soli quando carichi una <b>fattura</b> (o un DDT con i prezzi) con la foto in Ricevimento merci: qui vedrai l'andamento di ogni articolo e gli aumenti.</div>`; return; }
+  const btnImp=`<button class="btn sec big" id="imp" style="margin-bottom:14px">📥 Importa fatture elettroniche (XML)</button>`;
+  const legaImp=()=>{ const b=c.querySelector("#imp"); if(b) b.onclick=()=>importaFatture(()=>viewPrezzi(c)); };
+  if(!A.length){ c.innerHTML=btnImp+`<div class="hint">Ancora nessun prezzo. I prezzi si raccolgono da soli quando carichi una <b>fattura</b> (o un DDT con i prezzi) con la foto in Ricevimento merci: qui vedrai l'andamento di ogni articolo e gli aumenti.</div>`; legaImp(); return; }
   const recenti=A.filter(a=>a.pct!==null && Math.abs(a.pct)>=0.5 && (Date.now()-new Date(a.ult.data))<=45*864e5).sort((a,b)=>Math.abs(b.pct)-Math.abs(a.pct));
   const freccia=a=> a.pct===null? `<span class="muted">—</span>` : Math.abs(a.pct)<0.5? `<span class="muted">= </span>` : `<span class="${a.pct>0?"su_":"giu"}">${a.pct>0?"▲ +":"▼ "}${a.pct.toFixed(1)}%</span>`;
   let ff="", cerca="", ord="var";
-  c.innerHTML=`
+  c.innerHTML=btnImp+`
     <h2 style="margin-top:0">Variazioni recenti</h2>
     ${recenti.length? `<div class="list">${recenti.slice(0,12).map(a=>`<div class="row cons" data-k="${esc(a.chiave)}"><div class="grow"><div class="ti">${esc(a.nome)}</div>
       <div class="su">${esc(fn(a.fornitore_id))} · ${euro(a.prec.prezzo)} → <b>${euro(a.ult.prezzo)}</b>${a.unita?` / ${esc(a.unita)}`:""} · ${fmtD(a.ult.data)}</div></div><div style="font-size:18px">${freccia(a)}</div></div>`).join("")}</div>`
@@ -538,6 +667,7 @@ async function viewPrezzi(c){
   const lega=()=>c.querySelectorAll("[data-k]").forEach(el=>el.onclick=()=>dettaglioPrezzo(A.find(a=>a.chiave===el.dataset.k), fn, ()=>viewPrezzi(c)));
   $("#pc").oninput=e=>{ cerca=e.target.value; draw(); };
   $("#pf").onchange=e=>{ ff=e.target.value; draw(); };
+  legaImp();
   c.querySelectorAll("#po button").forEach(b=>b.onclick=()=>{ ord=b.dataset.o; c.querySelectorAll("#po button").forEach(x=>x.classList.toggle("on",x===b)); draw(); });
   draw();
 }
@@ -1368,7 +1498,7 @@ const ADMIN = {
     {k:"frequenza",l:"Frequenza",type:"select",opts:["giornaliera","settimanale","mensile"]},{k:"ordine",l:"Ordine",type:"number"},{k:"attivo",l:"Attivo",type:"bool"}],
     line:r=>`${r.area} · ${r.descrizione}`, sub:r=>`${r.frequenza}${r.prodotto?" · "+r.prodotto:""}${r.attivo?"":" · disattivato"}`},
   fornitori:{t:"Fornitori", order:["ragione_sociale"], fields:[
-    {k:"ragione_sociale",l:"Ragione sociale",req:1},{k:"telefono",l:"Telefono"},{k:"email",l:"Email"},{k:"referente",l:"Referente"},{k:"prodotti",l:"Prodotti forniti"},
+    {k:"ragione_sociale",l:"Ragione sociale",req:1},{k:"partita_iva",l:"Partita IVA"},{k:"telefono",l:"Telefono"},{k:"email",l:"Email"},{k:"referente",l:"Referente"},{k:"prodotti",l:"Prodotti forniti"},
     {k:"stato",l:"Stato",type:"select",opts:["approvato","escluso"]},{k:"motivo_esclusione",l:"Motivo esclusione"}],
     line:r=>r.ragione_sociale, sub:r=>`${r.stato}${r.prodotti?" · "+r.prodotti:""}`},
   scadenze:{t:"Scadenziario", order:["categoria","descrizione"], fields:[
