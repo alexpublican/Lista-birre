@@ -298,8 +298,8 @@ async function fridgeStatus(){
   const since = new Date(Date.now()-3*864e5).toISOString();
   const lett = await q(sb.from("letture").select("apparecchio_id,valore,created_at").gte("created_at",since).order("created_at",{ascending:false}).limit(2000));
   const last={}; lett.forEach(l=>{ if(!last[l.apparecchio_id]) last[l.apparecchio_id]=l; });
-  const g0=inizioGiornata();
-  // daFare = nessuna lettura nella giornata lavorativa in corso (dalle 5:00): il frigo va ricompilato ogni giorno
+  const g0=startDay();
+  // daFare = nessuna lettura dalla mezzanotte di oggi: a mezzanotte i frigo tornano da compilare, a qualsiasi ora sia stata presa la lettura del giorno prima
   return app_.map(a=>({...a, last:last[a.id]||null, lv: last[a.id]? level(a,last[a.id].valore):"none", daFare: !last[a.id] || new Date(last[a.id].created_at)<g0}));
 }
 function level(a, v){
@@ -695,7 +695,7 @@ function dettaglioPrezzo(a, fn, dopo){
 
 // ====== PROMEMORIA DI FINE GIORNATA (dalle 23:00 a fine giornata) ======
 const ORA_PROMEMORIA = 23;
-const oraPromemoria = (d=new Date()) => d.getHours()>=ORA_PROMEMORIA || d.getHours()<ORA_GIORNATA;
+const oraPromemoria = (d=new Date()) => d.getHours()>=ORA_PROMEMORIA;   // dalle 23 a mezzanotte; dopo mezzanotte è già il giorno nuovo
 async function compitiDelGiorno(){
   const [fr, pul] = await Promise.all([fridgeStatus(), puliziePending()]);
   return {frigo: fr.filter(f=>f.daFare), pulizie: pul.items.filter(i=>i.frequenza==="giornaliera" && !i.fattaOggi)};
