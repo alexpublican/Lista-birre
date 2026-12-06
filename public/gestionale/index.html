@@ -12,6 +12,7 @@
 <link rel="manifest" href="/gestionale/manifest.webmanifest">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style id="pagestyle"></style>
 <style>
 :root{--bg:#f5f2ec;--card:#fff;--ink:#2a2118;--mute:#7a6f63;--line:#e4ddd2;--brand:#5b3a1a;--brand2:#b9772b;
@@ -129,11 +130,16 @@ table.allerg td:first-child,table.allerg th:first-child{text-align:left}
 .tabs button{white-space:nowrap;border:2px solid var(--line);background:#fff;border-radius:999px;padding:9px 14px;font-weight:700}
 .tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff}
 .hint{background:#fff;border:2px dashed var(--line);border-radius:14px;padding:18px;color:var(--mute)}
-.label-prev{width:57mm;height:40mm;background:#fff;border:1px solid #999;margin:10px auto;padding:2mm 2.5mm;font-size:9pt;line-height:1.2;color:#000}
-.lbl .h{display:flex;justify-content:space-between;font-weight:800;font-size:8pt;border-bottom:1px solid #000;padding-bottom:1mm;margin-bottom:1mm}
-.lbl .nm{font-size:12pt;font-weight:800;line-height:1.1;max-height:2.3em;overflow:hidden}
-.lbl .ex{font-size:12pt;font-weight:800;margin-top:1mm}
-.lbl .sm{font-size:7pt}
+.label-prev{width:51mm;height:51mm;background:#fff;border:1px solid #999;margin:10px auto;padding:2.5mm;font-size:9pt;line-height:1.2;color:#000;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
+.lbl .h{font-weight:800;font-size:7pt;letter-spacing:.08em;border-bottom:1px solid #000;padding-bottom:.8mm;margin-bottom:1.2mm}
+.lbl .nm{font-size:13pt;font-weight:800;line-height:1.08;max-height:3.3em;overflow:hidden}
+.lbl .ex{font-size:10.5pt;font-weight:800;margin-top:1.5mm}
+.lbl .sm{font-size:8pt;margin-top:.6mm}
+.lbl .warn{font-size:8pt;font-weight:800;margin-top:.8mm}
+.lbl .pie{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;gap:2mm}
+.lbl .cod{font:800 13pt ui-monospace,Menlo,monospace;letter-spacing:.02em}
+.lbl .qr{width:17mm;height:17mm;flex:none} .lbl .qr svg{width:100%;height:100%;display:block}
+.lbl .qr.vuoto{border:1px dashed #999}
 #print-area{display:none}
 @media print{
   body.pl > *:not(#print-area){display:none!important}
@@ -160,7 +166,7 @@ const TIPI_PROD = {fresco:"Fresco", sottovuoto:"Sottovuoto", abbattuto:"Abbattut
 const STATO_LBL = {attivo:"in uso", consumato:"finito", eliminato:"buttato"};
 const DATA_LBL = {fresco:"Prodotto il", sottovuoto:"Prodotto il", abbattuto:"Prodotto il", gelo:"Prodotto il", congelato:"Congelato il", scongelato:"Scongelato il", aperto:"Aperto il"};
 const AREE_SALA = ["Bar","Cantina","Servizi igienici e spogliatoio"];
-const SALA_OK = ["home","avvisi","sala","ricevimento","frigo","pulizie","segnala"];
+const SALA_OK = ["home","avvisi","c","sala","ricevimento","frigo","pulizie","segnala"];
 const isSala = () => S.op?.ruolo==="sala";
 // Ore di conservazione per tipo (null = non impostata nel pannello)
 function durataOre(prep, tipo){
@@ -207,25 +213,33 @@ function closeModal(){$("#mbg")?.remove();}
 // ====== STAMPA ======
 function printWith(cls, pageCss){$("#pagestyle").textContent=pageCss; document.body.classList.add(cls);
   setTimeout(()=>{window.print(); setTimeout(()=>{document.body.classList.remove(cls); $("#pagestyle").textContent="";},300);},50);}
+// Etichetta minima 51×51: prodotto, data, operatore, codice interno + QR che apre la scheda completa
+const linkCodice = c => `${location.origin}/gestionale/#c/${encodeURIComponent(c)}`;
+function qrSVG(testo){ try{ const qr=qrcode(0,"M"); qr.addData(testo); qr.make();
+  let svg=qr.createSvgTag({cellSize:2, margin:0, scalable:true});
+  // versioni senza "scalable": aggiungo il viewBox perché il QR si adatti al riquadro dell'etichetta
+  if(!/viewBox/.test(svg)){ const n=qr.getModuleCount()*2; svg=svg.replace("<svg",`<svg viewBox="0 0 ${n} ${n}"`); }
+  return svg; }catch(e){ return ""; } }
 function labelHTML(p){
   const opn = S.ops.find(o=>o.id===p.operatore_id)?.nome || "";
   const sf = p.reparto==="sala" && p.tipo==="fresco";
-  return `<div class="label-prev lbl"><div class="h"><span>BIRRERIA CASSINA</span><span>HACCP</span></div>
+  return `<div class="label-prev lbl"><div class="h">BIRRERIA CASSINA</div>
   <div class="nm">${esc(p.nome)}</div>
-  <div class="sm">${esc(sf?"Preparato":TIPI_PROD[p.tipo]||"")}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · Lotto: ${esc(p.lotti)}`:""}</div>
-  <div class="ex">${sf?"Preparato il":DATA_LBL[p.tipo]||"Prodotto il"}: ${fmtD(p.prodotta_il)} ${fmtT(p.prodotta_il)}</div>
-  ${p.conservazione?`<div class="sm"><b>Conservazione: ${esc(p.conservazione)}</b></div>`:""}
-  <div class="sm">Operatore: ${esc(opn)}</div>
-  ${p.tipo==="scongelato"?`<div class="sm"><b>NON RICONGELARE</b></div>`:p.tipo==="congelato"?`<div class="sm"><b>Una volta scongelato non ricongelare</b></div>`:""}</div>`;
+  <div class="ex">${sf?"Preparato il":DATA_LBL[p.tipo]||"Prodotto il"} ${fmtD(p.prodotta_il).slice(0,5)} · ${fmtT(p.prodotta_il)}</div>
+  <div class="sm">Op. ${esc(opn)}</div>
+  ${p.tipo==="scongelato"?`<div class="warn">NON RICONGELARE</div>`:p.tipo==="congelato"?`<div class="warn">Scongelato: non ricongelare</div>`:""}
+  <div class="pie"><div class="cod">${esc(p.codice||((p.reparto==="panini"?"P":p.reparto==="sala"?"S":"C")+"-····"))}</div>
+  <div class="qr${p.codice?"":" vuoto"}">${p.codice?qrSVG(linkCodice(p.codice)):""}</div></div></div>`;
 }
 function printLabel(p, copie=1){ $("#print-area").innerHTML = Array(Math.max(1,copie)).fill(labelHTML(p)).join("");
-  printWith("pl","@page{size:57mm 40mm;margin:0}"); }
+  printWith("pl","@page{size:51mm 51mm;margin:0}"); }
 function printDoc(){printWith("pd","@page{size:A4;margin:12mm}");}
 
 // ====== ACCESSO (nome + PIN, nessun account sul dispositivo) ======
 function nuovoClient(tok){ return supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{persistSession:false, autoRefreshToken:false}, global:{headers: tok?{"x-gc-token":tok}:{}}}); }
 function setToken(tok, salva=true){ TOK=tok||null; if(salva){ try{ tok? localStorage.setItem("gc_tok",tok) : localStorage.removeItem("gc_tok"); }catch(e){} } sb=nuovoClient(TOK); }
 async function caricaOps(){ S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome")); }
+let DOPO_ACCESSO = /^#c\//.test(location.hash) ? location.hash : null;   // QR inquadrato prima di entrare
 async function boot(){
   let tok=null; try{ tok=localStorage.getItem("gc_tok"); }catch(e){}
   if(tok){ setToken(tok); const {data}=await sb.rpc("gc_chi_sono"); if(data){ S.op=data; await caricaOps(); return route(); } setToken(null); }
@@ -247,7 +261,7 @@ async function viewOperatore(){
   $("#nuovoOp").onclick=()=>scegliResp(elenco, o=>askPin(o, async pin=>{ if(!await accedi(o,pin,false)) return;
     editRow("operatori", null, async()=>{ await esciSessione(); viewOperatore(); }, async()=>{ await esciSessione(); }); }));
   app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>{ const o=elenco.find(x=>x.id===b.dataset.id);
-    askPin(o, async pin=>{ if(await accedi(o,pin)){ location.hash="#home"; route(); } }); });
+    askPin(o, async pin=>{ if(await accedi(o,pin)){ location.hash=DOPO_ACCESSO||"#home"; DOPO_ACCESSO=null; route(); } }); });
 }
 function scegliResp(lista, cb){
   const resp=lista.filter(o=>o.ruolo==="responsabile");
@@ -322,7 +336,7 @@ async function route(){
   let [v, sub] = (location.hash.slice(1)||"home").split("/");
   if(isSala() && !SALA_OK.includes(v)) v="home";
   const views = {home:viewHome, produzione:()=>viewProduzione("cucina"), panini:()=>viewProduzione("panini"), sala:()=>viewProduzione("sala"), ricevimento:viewRicevimento,
-    frigo:viewFrigo, avvisi:viewAvvisi, pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
+    frigo:viewFrigo, avvisi:viewAvvisi, c:()=>viewCodice(decodeURIComponent(sub||"")), pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
   try{ await (views[v]||viewHome)(); window.scrollTo(0,0);} catch(e){ console.error(e); }
 }
 window.addEventListener("hashchange", route);
@@ -346,6 +360,7 @@ window.addEventListener("hashchange", route);
 // ====== HOME ======
 async function viewHome(){
   app.innerHTML = `<header class="top"><h1>Gestionale Cassina</h1><span class="op">${esc(S.op.nome)}</span>
+  <button class="gear" aria-label="Cerca codice etichetta" title="Cerca codice etichetta" onclick="cercaCodice()">🔎</button>
   ${S.op.ruolo==="responsabile"?`<button class="gear" aria-label="Pannello operativo" title="Pannello operativo" onclick="location.hash='#pannello'">⚙</button>`:""}
   <button class="back" id="cambia">Cambia</button></header><div id="ban"></div><div class="muted" style="margin:0 2px 12px;text-transform:capitalize">${fmtDay(new Date())}</div>
   <div class="tiles" id="tiles"></div>
@@ -570,6 +585,43 @@ async function promemoriaSera(forza){
 }
 // app lasciata aperta: controlla ogni 5 minuti se è l'ora del promemoria
 setInterval(()=>{ if(["","#home"].includes(location.hash)) promemoriaSera(); }, 5*60e3);
+// ====== CODICE ETICHETTA: scheda completa della produzione ======
+function normCodice(t){ t=String(t||"").toUpperCase().replace(/\s+/g,""); const m=t.match(/^([CPS])-?(\d{1,6})$/); return m? `${m[1]}-${m[2].padStart(4,"0")}` : t; }
+function cercaCodice(){
+  const m=modal(`<h3>🔎 Cerca codice etichetta</h3><div class="field"><label>Codice (es. C-0127)</label><input id="cc" autocapitalize="characters" placeholder="C-0127" style="font:700 22px ui-monospace,Menlo,monospace"></div>
+    <p class="muted" style="margin-top:0">Oppure inquadra il QR dell'etichetta con la fotocamera del telefono.</p>
+    <div class="mfoot"><button class="btn sec" onclick="closeModal()">Annulla</button><button class="btn" id="go">Apri</button></div>`);
+  const go=()=>{ const c=normCodice(m.querySelector("#cc").value); if(!c) return; closeModal(); location.hash="#c/"+encodeURIComponent(c); };
+  m.querySelector("#go").onclick=go; m.querySelector("#cc").onkeydown=e=>{ if(e.key==="Enter") go(); }; setTimeout(()=>m.querySelector("#cc").focus(),50);
+}
+async function viewCodice(cod){
+  cod=normCodice(cod);
+  app.innerHTML = header(`Etichetta ${cod}`)+`<div id="c"><div class="muted">Carico…</div></div>`;
+  const [p] = await q(sb.from("produzioni").select("*").eq("codice",cod).limit(1));
+  if(!p){ $("#c").innerHTML=`<div class="banner warn">Nessuna produzione con codice <b>${esc(cod)}</b>.</div><button class="btn sec big" style="margin-top:12px" onclick="cercaCodice()">🔎 Cerca un altro codice</button>`; return; }
+  const sc=p.scade_il?new Date(p.scade_il):null, scaduto=sc&&sc<new Date()&&p.stato==="attivo";
+  const riga=(k,v)=>v?`<div class="row" style="padding:10px 14px"><div class="grow"><div class="su">${k}</div><div class="ti">${v}</div></div></div>`:"";
+  $("#c").innerHTML=`<h2 style="margin-top:0">${esc(p.nome)}</h2>
+    <div style="margin-bottom:10px"><span class="chip ${p.stato==="attivo"?(scaduto?"bad":"ok"):""}">${scaduto?"scaduto":STATO_LBL[p.stato]||p.stato}</span> <span class="muted">${esc({cucina:"Cucina",panini:"Panini",sala:"Sala"}[p.reparto]||p.reparto)}</span></div>
+    <div class="list">
+      ${riga("Tipo", esc(TIPI_PROD[p.tipo]||p.tipo))}
+      ${riga(DATA_LBL[p.tipo]||"Prodotto il", fmtDT(p.prodotta_il))}
+      ${riga("Da consumare entro", sc? `<span class="${scaduto?"su_":""}">${fmtDT(p.scade_il)}</span>` : "")}
+      ${riga("Conservazione", esc(p.conservazione||""))}
+      ${riga("Quantità", p.quantita? esc(`${p.quantita} ${p.unita||""}`) : "")}
+      ${riga("Lotti materie prime", esc(p.lotti||""))}
+      ${riga("Operatore", esc(opName(p.operatore_id)))}
+      ${riga("Chiuso il", p.chiusa_il? fmtDT(p.chiusa_il) : "")}
+    </div>
+    <div class="mfoot" style="flex-wrap:wrap">
+      <button class="btn sec" id="rs">🖨 Ristampa</button>
+      ${p.stato==="attivo"?`<button class="btn sec" data-chiudi="consumato" data-id="${p.id}">✓ Finito</button><button class="btn bad" data-chiudi="eliminato" data-id="${p.id}">🗑 Buttato</button>`:""}
+    </div>
+    <button class="btn sec big" style="margin-top:12px" onclick="cercaCodice()">🔎 Cerca un altro codice</button>`;
+  $("#rs").onclick=()=>printLabel(p);
+  legaChiusura($("#c"), ()=>viewCodice(cod));
+}
+
 // ====== FINE VITA PRODOTTI ======
 // Prodotti attivi scaduti o che scadono entro 24 ore, solo dei reparti dell'operatore
 const ORE_PREAVVISO = 24;
@@ -735,7 +787,7 @@ function rowProd(p){
   const st = p.stato!=="attivo" ? `<span class="chip">${p.stato}</span>` : !sc ? `<span class="chip">${p.tipo==="gelo"||p.tipo==="congelato"?"in congelatore":"durata non impostata"}</span>` : sc<now ? `<span class="chip bad">SCADUTO</span>` : sc<=endDay()? `<span class="chip warn">scade oggi ${fmtT(sc)}</span>` : `<span class="chip ok">fino al ${fmtD(sc)}</span>`;
   const opn = S.ops.find(o=>o.id===p.operatore_id)?.nome||"";
   return `<div class="row"><div class="grow"><div class="ti">${esc(p.nome)} ${st}</div>
-  <div class="su">${fmtDT(p.prodotta_il)} · ${esc(TIPI_PROD[p.tipo])}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · lotto ${esc(p.lotti)}`:""} · ${esc(opn)}</div></div>
+  <div class="su">${p.codice?`<a href="#c/${esc(p.codice)}" style="font-family:ui-monospace,Menlo,monospace;font-weight:700;color:inherit">${esc(p.codice)}</a> · `:""}${fmtDT(p.prodotta_il)} · ${esc(TIPI_PROD[p.tipo])}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · lotto ${esc(p.lotti)}`:""} · ${esc(opn)}</div></div>
   ${p.stato==="attivo"?`<button class="btn sm sec" data-act="stampa" data-id="${p.id}">🖨</button><button class="btn sm sec" data-act="consumato" data-id="${p.id}">Finito</button><button class="btn sm bad" data-act="eliminato" data-id="${p.id}">Buttato</button>`:""}</div>`;
 }
 async function azioneProd(act, p, reparto){
@@ -1107,7 +1159,7 @@ function htmlRapporto(R, email){
   sez.push({t:"Temperature fuori limite", n:R.fuori.length, h:T(["Data e ora","Apparecchio","°C","Esito","Operatore"], R.fuori.map(l=>{ const a=ap(l.apparecchio_id); return [fmtDT(l.created_at),`n.${a.numero} ${a.nome}`,l.valore,livelloNome(a,l.valore),op(l.operatore_id)||l.origine||""]; }))});
   sez.push({t:"Non conformità e azioni correttive", n:R.nc.length, h:T(["Data","Origine","Descrizione","Trattamento","Verifica","Stato","Chiusa il"], R.nc.map(n=>[fmtDT(n.created_at),n.origine,n.descrizione,n.trattamento||"",n.verifica||"",n.stato,n.chiusa_il?fmtD(n.chiusa_il):""]))});
   sez.push({t:"Ricevimento merci", n:R.ric.length, h:T(["Data","Fornitore","Merce","°C","DDT","Prodotti","Lotti","Esito","Operatore"], R.ric.map(x=>[fmtDT(x.created_at),R.forn.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",merceTxt(x),tempTxt(x),x.ddt||"",x.prodotti||"",x.lotti||"",x.esito,op(x.operatore_id)]))});
-  sez.push({t:"Registro produzioni e rintracciabilità", n:R.prod.length, h:T(["Data","Reparto","Preparazione","Tipo","Q.tà","Lotti materie prime","Esito","Operatore"], R.prod.map(p=>[fmtDT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo]||p.tipo,p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",STATO_LBL[p.stato]||p.stato,op(p.operatore_id)]))});
+  sez.push({t:"Registro produzioni e rintracciabilità", n:R.prod.length, h:T(["Data","Reparto","Preparazione","Tipo","Q.tà","Lotti materie prime","Esito","Operatore"], R.prod.map(p=>[(p.codice?p.codice+" · ":"")+fmtDT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo]||p.tipo,p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",STATO_LBL[p.stato]||p.stato,op(p.operatore_id)]))});
   sez.push({t:"Piano di pulizia", n:R.pulA.length, h:T(["Area","Attività","Frequenza","Prodotto","Dose","Metodo"], R.pulA.map(a=>[a.area,a.descrizione,a.frequenza,a.prodotto||"",a.dosaggio||"",a.metodo||""]))});
   sez.push({t:"Registro pulizie", n:R.pulR.length, h:T(["Data e ora","Area","Attività","Operatore"], R.pulR.map(l=>{ const a=R.pulA.find(x=>x.id===l.attivita_id)||{}; return [fmtDT(l.created_at),a.area||"",a.descrizione||"",op(l.operatore_id)]; }))});
   sez.push({t:"Manutenzioni, analisi, disinfestazione", n:R.sca.length, h:T(["Categoria","Attività","Ogni (gg)","Ultima volta","Prossima","Stato"], R.sca.map(x=>[x.categoria,x.descrizione,x.frequenza_giorni,x.ultima_data?fmtD(x.ultima_data):"mai",x.ultima_data?fmtD(prossima(x)):"",{ok:"in regola",warn:"in scadenza",bad:"superata"}[stScad(x)]]))
@@ -1200,7 +1252,7 @@ async function viewAltro(sub){
     const load=async()=>{ const d=new Date($("#dt").value+"T00:00:00"); const a=startDay(d).toISOString(), b=endDay(d).toISOString();
       if(sub==="registro"){ const r=await q(sb.from("produzioni").select("*").gte("prodotta_il",a).lte("prodotta_il",b).order("prodotta_il"));
         $("#out").innerHTML = `<h2>Registro produzioni — ${fmtD(d)}</h2>`+tab(["Ora","Reparto","Preparazione","Tipo","Q.tà","Lotti","Scadenza interna","Operatore","Esito"],
-          r.map(p=>[fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",opName(p.operatore_id),STATO_LBL[p.stato]||p.stato]),
+          r.map(p=>[(p.codice?p.codice+" · ":"")+fmtT(p.prodotta_il),p.reparto,p.nome,TIPI_PROD[p.tipo],p.quantita?`${p.quantita} ${p.unita||""}`:"",p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",opName(p.operatore_id),STATO_LBL[p.stato]||p.stato]),
           S.op.ruolo==="responsabile"? i=>delBtn(r[i].id) : null);
         legaElimina($("#out"),"produzioni",r,p=>`${p.nome} — ${fmtDT(p.prodotta_il)}`,load);}
       if(sub==="temperature"){ const [ap,r]=await Promise.all([q(sb.from("apparecchi").select("*")), q(sb.from("letture").select("*").gte("created_at",a).lte("created_at",b).order("created_at"))]);
