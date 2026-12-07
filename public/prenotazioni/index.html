@@ -513,6 +513,14 @@ body.vsheet .wrap{max-width:none}
 .viewer .vbody{flex:1;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:8px}
 .viewer img{max-width:100%;height:auto;border-radius:8px}
 .viewer iframe{width:100%;height:100%;border:0;background:#fff;border-radius:8px}
+.t .pax{position:absolute;bottom:2px;right:3px;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:clamp(12px,2.4vw,17px);line-height:1;background:rgba(0,0,0,.28);color:#fff;border-radius:6px;padding:1px 4px}
+.t .pax i{font-style:normal;font-size:.7em;opacity:.85;margin-left:1px}
+.t.arr .pax{background:rgba(58,44,0,.75)}
+.mini .t .pax{position:static;display:block;margin-top:1px;font-size:clamp(9px,2.2vw,13px);padding:0 3px;border-radius:4px;background:none}
+.mini .t .pax.lnk{font-size:8px}
+.mini .t.arr .pax{color:var(--yellow-ink)}
+.t .pax.lnk{font-family:"Barlow",sans-serif;font-size:10px;font-weight:600}
+.mini .t .pax i{display:none}
 /* tema: rifiniture */
 h1{font-size:30px;letter-spacing:.01em}
 h1::after{content:"";display:block;width:34px;height:3px;border-radius:2px;margin-top:3px;background:linear-gradient(90deg,var(--green),var(--yellow),var(--cmd))}
@@ -1135,8 +1143,8 @@ function tablesHTML(room,list){
     let mv="";
     if(state.move){ const m=state.move; if(m.multi){ mv = m.sel.includes(t.n) ? " msel" : (r && r.id===m.id) ? " mfrom" : moveOk(t.n)?" mok":" mno"; } else if(r && r.id===m.id) mv = t.n===m.from?" mfrom":" mmine"; else mv = moveOk(t.n)?" mok":" mno"; }
     return `<button class="t ${cls} ${t.botte?"botte":""} ${t.banco?"banco":""}${mv}${r&&r.banchetto?" banq":""}" data-t="${t.n}" style="left:${t.x}%;top:${t.y}%;width:${t.w}%;height:${t.h}%">
-      ${r&&!r.comanda&&(qm[r.id]||!r.arrived)?`<span class="ord">${qm[r.id]?"C"+qm[r.id]:om[r.id]}</span>`:""}<span class="num">${t.label?esc(t.label):t.n}${r?` <span class="ico">${r.banchetto?"🎉":ICO[r.tipo||"mangiano"]}</span>`:""}</span>
-      ${r?`<span class="who">${r.walkin?`🚶 ${r.pax} · ${r.arrivo||""}`:`${blIcon(r)}${r.ric?"🔁":""}${multi?"🔗":""}${esc(r.cliente)} · ${r.pax}`}</span>`
+      ${r&&!r.comanda&&(qm[r.id]||!r.arrived)?`<span class="ord">${qm[r.id]?"C"+qm[r.id]:om[r.id]}</span>`:""}<span class="num">${t.label?esc(t.label):t.n}${r?` <span class="ico">${r.banchetto?"🎉":ICO[r.tipo||"mangiano"]}</span>`:""}</span>${r?(r.tables.length>1&&r.tables[0]!==t.n?`<span class="pax lnk">🔗 ${tname(r.tables[0])}</span>`:`<span class="pax">${r.pax}<i>p</i></span>`):""}
+      ${r?`<span class="who">${r.walkin?`🚶 ${r.arrivo||""}`:`${blIcon(r)}${r.ric?"🔁":""}${multi?"🔗":""}${esc(r.cliente)}`}</span>`
          :`<span class="seats">${t.label?"tav. "+t.n+" · ":""}${t.seats} ${t.seats==="1"?"posto":"posti"}</span>`}
     </button>`;
   }).join("");
