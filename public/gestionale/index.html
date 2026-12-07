@@ -39,6 +39,32 @@ box-shadow:0 1px 3px #0002;display:flex;flex-direction:column;justify-content:sp
 .banner{border-radius:var(--r);padding:12px 16px;margin-bottom:14px;font-weight:600}
 .banner.bad{background:var(--badbg);color:var(--bad)} .banner.warn{background:var(--warnbg);color:var(--warn)} .banner.ok{background:var(--okbg);color:var(--ok)}
 .banner a{color:inherit}
+/* produzione: schede, ricerca, prodotti */
+.ptabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#e9e2d6;padding:5px;border-radius:14px;margin-bottom:12px;position:sticky;top:0;z-index:5}
+.ptabs button{border:0;background:transparent;border-radius:10px;padding:11px 4px;font-weight:700;font-size:15px;color:var(--ink);cursor:pointer;min-height:46px}
+.ptabs button.on{background:#fff;box-shadow:0 1px 3px #0002;color:var(--brand)}
+.ptabs .n{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--brand);color:#fff;font-size:12px;margin-left:4px}
+.ptabs .n.bad{background:var(--bad)}
+.pcerca{width:100%;padding:13px 14px;border:2px solid var(--line);border-radius:14px;font-size:17px;background:#fff}
+.psez{display:flex;gap:8px;overflow-x:auto;padding:10px 0 4px;scrollbar-width:none} .psez::-webkit-scrollbar{display:none}
+.psez button{flex:none;border:2px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-weight:700;font-size:14px;cursor:pointer;color:var(--ink)}
+.psez button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:8px}
+.pcard{border:0;background:#fff;border-radius:14px;padding:12px;text-align:left;box-shadow:0 1px 2px #0002;min-height:84px;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;gap:8px;font:inherit;color:var(--ink)}
+.pcard:active{transform:scale(.98)}
+.pcard .nm{font-weight:800;font-size:16px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pcard .ft{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
+.pcard .infr{background:#f3e6d3;color:var(--brand);border-radius:999px;padding:2px 8px;font-weight:700;white-space:nowrap}
+.pcard .infr.bad{background:var(--badbg);color:var(--bad)}
+.pcard.nuovo{border:2px dashed var(--line);box-shadow:none;background:transparent;align-items:center;justify-content:center;text-align:center;color:var(--brand);font-weight:800}
+.psez-tit{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:16px 2px 4px;font-weight:700}
+.lot{display:flex;align-items:center;gap:10px;padding:12px 14px}
+.lot .az{display:flex;gap:6px;flex:none}
+.lot .az button{width:46px;height:46px;border-radius:12px;border:2px solid var(--line);background:#fff;font-size:19px;cursor:pointer;padding:0}
+.lot .az button.lbl{width:auto;padding:0 12px;font-size:15px;font-weight:700;color:var(--ink)}
+.lot .az button.ok{border-color:#cfe6d4} .lot .az button.del{border-color:#f0c9c4}
+.lot .cod{font-family:ui-monospace,Menlo,monospace;font-weight:700;color:inherit}
+@media (max-width:420px){ .lot{flex-wrap:wrap} .lot .az{width:100%;justify-content:flex-end} }
 .blocco{background:var(--card);border-radius:16px;padding:14px 14px 4px;margin:0 0 14px;box-shadow:0 1px 2px #0001}
 .blocco>h3{margin:0 0 10px;font-size:17px;display:flex;align-items:center;gap:10px}
 .blocco>h3 .nr{width:28px;height:28px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:15px;flex:none}
@@ -881,28 +907,70 @@ function schedaManuale(reparto){
     nuovaProd(row, reparto);
   };
 }
+const TAB_PROD = {};   // scheda aperta per reparto (resta quando si torna alla pagina)
 async function viewProduzione(reparto){
   const titolo = {cucina:"Produzione cucina", panini:"Produzione panini", sala:"Etichette sala"}[reparto];
-  app.innerHTML = header(titolo)+`<div id="c"></div>`;
+  app.innerHTML = header(titolo)+`<div id="c"><div class="muted">Carico…</div></div>`;
   const [preps, oggi] = await Promise.all([
     q(sb.from("preparazioni").select("*").eq("reparto",reparto).eq("attivo",true).order("ordine").order("nome")),
     q(sb.from("produzioni").select("*").eq("reparto",reparto).or(`prodotta_il.gte.${startDay().toISOString()},stato.eq.attivo`).order("prodotta_il",{ascending:false}).limit(300))
   ]);
-  const attive = oggi.filter(p=>p.stato==="attivo");
-  const scaduteOra = attive.filter(p=>p.scade_il && new Date(p.scade_il)<new Date());
-  $("#c").innerHTML = `
-  ${scaduteOra.length?`<div class="banner bad">${scaduteOra.length} preparazioni scadute da eliminare (in fondo alla lista)</div>`:""}
-  <h2>${{cucina:"Cosa hai preparato?", panini:"Quali panini hai preparato?", sala:"Cosa hai aperto o preparato?"}[reparto]}</h2>
-  ${preps.length? gruppiPrep(preps).map(([tit,lista])=>`${tit?`<h3 class="sez">${esc(tit)}</h3>`:""}<div class="grid-btns">${lista.map(p=>`<button class="pbtn" data-id="${p.id}">${esc(p.nome)}<small>${p.durata_ore?durTxt(p.durata_ore):reparto==="sala"?(p.tipo_base==="aperto"?"aperto il":"preparato il"):""}${p.durata_sottovuoto_ore?` · sottovuoto ${durTxt(p.durata_sottovuoto_ore)}`:""}</small></button>`).join("")}</div>`).join("")
-   :`<div class="hint">Nessuna voce. Il responsabile le aggiunge dal pannello operativo.</div>`}
-  <button class="btn sec big" id="manuale" style="margin-top:12px">✏️ Prodotto non in elenco – compila la scheda</button>
-  <h2>In frigo (attive)</h2>
-  <div class="list">${attive.length? attive.sort((a,b)=>(a.scade_il?new Date(a.scade_il):Infinity)-(b.scade_il?new Date(b.scade_il):Infinity)).map(rowProd).join("") : `<div class="muted">Nessuna preparazione attiva.</div>`}</div>
-  <h2>Chiuse oggi</h2>
-  <div class="list">${oggi.filter(p=>p.stato!=="attivo").map(rowProd).join("")||`<div class="muted">—</div>`}</div>`;
-  app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>nuovaProd(preps.find(p=>p.id===b.dataset.id), reparto));
-  $("#manuale").onclick=()=>schedaManuale(reparto);
-  app.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>azioneProd(b.dataset.act, oggi.find(p=>p.id===b.dataset.id), reparto));
+  const now=new Date();
+  const attive = oggi.filter(p=>p.stato==="attivo").sort((a,b)=>(a.scade_il?new Date(a.scade_il):Infinity)-(b.scade_il?new Date(b.scade_il):Infinity));
+  const fattiOggi = oggi.filter(p=>new Date(p.prodotta_il)>=startDay() || (p.chiusa_il && new Date(p.chiusa_il)>=startDay()));
+  const scadute = attive.filter(p=>p.scade_il && new Date(p.scade_il)<now);
+  const inFrigo = {}; attive.forEach(p=>{ const k=p.preparazione_id||p.nome; inFrigo[k]=inFrigo[k]||{n:0,scad:0}; inFrigo[k].n++; if(p.scade_il&&new Date(p.scade_il)<now) inFrigo[k].scad++; });
+  let tab = TAB_PROD[reparto] || "nuova", sez = "tutti", cerca = "";
+  const gruppi = gruppiPrep(preps), conSezioni = gruppi.length>1 || (gruppi[0]&&gruppi[0][0]);
+  const card = p=>{ const f=inFrigo[p.id]||inFrigo[p.nome];
+    const dur = p.durata_ore? durTxt(p.durata_ore) : reparto==="sala"? (p.tipo_base==="aperto"?"aperto il":"preparato il") : "";
+    return `<button class="pcard" data-id="${p.id}"><span class="nm">${esc(p.nome)}</span><span class="ft"><span>${dur}</span>${f?`<span class="infr${f.scad?" bad":""}">${f.n} in frigo</span>`:""}</span></button>`; };
+  const disegna = ()=>{
+    TAB_PROD[reparto]=tab;
+    const t=normTxt(cerca);
+    let corpo="";
+    if(tab==="nuova"){
+      const filtra = L=>L.filter(p=>!t || normTxt(p.nome).includes(t));
+      const vis = gruppi.map(([tit,L])=>[tit,filtra(L)]).filter(([tit,L])=>L.length && (sez==="tutti"||tit===sez||t));
+      corpo = `<input class="pcerca" id="pc" placeholder="🔎 Cerca prodotto…" value="${esc(cerca)}" autocomplete="off">
+        ${conSezioni && !t ? `<div class="psez">${["tutti",...gruppi.map(g=>g[0])].map(k=>`<button data-s="${esc(k)}" class="${k===sez?"on":""}">${k==="tutti"?"Tutti":esc(k)}</button>`).join("")}</div>` : `<div style="height:6px"></div>`}
+        ${!preps.length? `<div class="hint">Nessuna voce. Il responsabile le aggiunge dal pannello operativo.</div>` :
+          vis.length? vis.map(([tit,L])=>`${conSezioni&&tit&&(sez==="tutti"||t)?`<div class="psez-tit">${esc(tit)}</div>`:""}<div class="pgrid">${L.map(card).join("")}</div>`).join("") : `<div class="muted" style="margin-top:12px">Nessun prodotto trovato.</div>`}
+        <div class="pgrid" style="margin-top:14px"><button class="pcard nuovo" id="manuale">＋ Prodotto non in elenco</button></div>`;
+    } else if(tab==="frigo"){
+      const L=attive.filter(p=>!t || normTxt(p.nome+" "+(p.codice||"")+" "+(p.lotti||"")).includes(t));
+      const fine=endDay(), gr=[["Scaduti: da chiudere",L.filter(p=>p.scade_il&&new Date(p.scade_il)<now),"bad"],["Scadono oggi",L.filter(p=>p.scade_il&&new Date(p.scade_il)>=now&&new Date(p.scade_il)<=fine),"warn"],["In conservazione",L.filter(p=>!p.scade_il||new Date(p.scade_il)>fine),""]];
+      corpo = `<input class="pcerca" id="pc" placeholder="🔎 Cerca nome, codice o lotto…" value="${esc(cerca)}" autocomplete="off">
+        ${!attive.length? `<div class="muted" style="margin-top:14px">Nessun prodotto in frigo.</div>` :
+          gr.filter(g=>g[1].length).map(([tit,G,lv])=>`<div class="psez-tit ${lv}">${tit} (${G.length})</div><div class="list">${G.map(rigaLotto).join("")}</div>`).join("") || `<div class="muted" style="margin-top:12px">Nessun risultato.</div>`}`;
+    } else {
+      corpo = fattiOggi.length? `<div class="list" style="margin-top:4px">${fattiOggi.map(rigaLotto).join("")}</div>` : `<div class="muted">Oggi non è stato ancora registrato niente.</div>`;
+    }
+    $("#c").innerHTML = `<div class="ptabs">
+        <button data-t="nuova" class="${tab==="nuova"?"on":""}">＋ Etichetta</button>
+        <button data-t="frigo" class="${tab==="frigo"?"on":""}">In frigo${attive.length?`<span class="n${scadute.length?" bad":""}">${attive.length}</span>`:""}</button>
+        <button data-t="oggi" class="${tab==="oggi"?"on":""}">Oggi${fattiOggi.length?`<span class="n">${fattiOggi.length}</span>`:""}</button></div>
+      ${scadute.length&&tab!=="frigo"?`<div class="banner bad" id="vaiScad" style="cursor:pointer">⚠️ ${scadute.length} ${scadute.length===1?"prodotto scaduto":"prodotti scaduti"} in frigo: tocca per chiuderli ›</div>`:""}
+      ${corpo}`;
+    $("#c").querySelectorAll(".ptabs button").forEach(b=>b.onclick=()=>{ tab=b.dataset.t; cerca=""; disegna(); });
+    $("#vaiScad")?.addEventListener("click",()=>{ tab="frigo"; cerca=""; disegna(); });
+    const pc=$("#pc"); if(pc) pc.oninput=e=>{ cerca=e.target.value; const pos=e.target.selectionStart; disegna(); const n=$("#pc"); n.focus(); n.setSelectionRange(pos,pos); };
+    $("#c").querySelectorAll(".psez button").forEach(b=>b.onclick=()=>{ sez=b.dataset.s; disegna(); });
+    $("#c").querySelectorAll(".pcard[data-id]").forEach(b=>b.onclick=()=>nuovaProd(preps.find(p=>p.id===b.dataset.id), reparto));
+    $("#manuale")?.addEventListener("click",()=>schedaManuale(reparto));
+    $("#c").querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>azioneProd(b.dataset.act, oggi.find(p=>p.id===b.dataset.id), reparto));
+  };
+  disegna();
+}
+// Riga compatta di un lotto: nome, codice, stato, azioni grandi
+function rigaLotto(p){
+  const sc=p.scade_il?new Date(p.scade_il):null, now=new Date();
+  const st = p.stato!=="attivo" ? `<span class="chip">${esc(STATO_LBL[p.stato]||p.stato)}</span>`
+    : !sc ? `<span class="chip">${p.tipo==="gelo"||p.tipo==="congelato"?"in congelatore":"senza scadenza"}</span>`
+    : sc<now ? `<span class="chip bad">scaduto</span>` : sc<=endDay()? `<span class="chip warn">entro le ${fmtT(sc)}</span>` : `<span class="chip ok">fino al ${fmtD(sc).slice(0,5)}</span>`;
+  return `<div class="row lot"><div class="grow" style="min-width:0"><div class="ti">${esc(p.nome)} ${st}</div>
+    <div class="su">${p.codice?`<a class="cod" href="#c/${esc(p.codice)}">${esc(p.codice)}</a> · `:""}${esc(TIPI_PROD[p.tipo]||"")} · ${fmtD(p.prodotta_il).slice(0,5)} ${fmtT(p.prodotta_il)}${p.quantita?` · ${esc(p.quantita)} ${esc(p.unita||"")}`:""}${p.lotti?` · ${esc(p.lotti)}`:""}</div></div>
+    ${p.stato==="attivo"?`<div class="az"><button data-act="stampa" data-id="${p.id}" title="Ristampa">🖨</button><button class="ok lbl" data-act="consumato" data-id="${p.id}">✓ Finito</button><button class="del lbl" data-act="eliminato" data-id="${p.id}">🗑 Buttato</button></div>`:""}</div>`;
 }
 const SEZIONI = {antipasti:"Antipasti", primi:"Primi", secondi:"Secondi", dolci:"Dolci", base:"Preparazioni base"};
 function gruppiPrep(preps){
