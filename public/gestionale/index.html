@@ -969,7 +969,7 @@ function schedaManuale(reparto){
   const sala=reparto==="sala", cuc=reparto==="cucina";
   const m=modal(`<h3>Nuovo prodotto</h3>
   <div class="field"><label>Nome del prodotto</label><input id="mn" placeholder="es. Polpette al sugo"></div>
-  ${cuc?`<div class="field"><label>Sezione</label><div class="seg" id="msz">${Object.entries(SEZIONI).map(([k,t],i)=>`<button data-v="${k}" class="${i===2?"on":""}">${t}</button>`).join("")}</div></div>`:""}
+  ${sezioniDi(reparto)?`<div class="field"><label>Sezione</label><div class="seg" id="msz">${Object.entries(sezioniDi(reparto)).map(([k,t],i)=>`<button data-v="${k}" class="${i===(cuc?2:0)?"on":""}">${t}</button>`).join("")}</div></div>`:""}
   ${sala?`<div class="field"><label>Etichetta</label><div class="seg" id="mtb"><button data-v="aperto" class="on">Aperto il</button><button data-v="fresco">Preparato il</button></div></div>
     <div class="field"><label>Si conserva</label><div class="seg" id="mca"><button data-v="frigo" class="on">In frigo</button><button data-v="ambiente">A temperatura ambiente</button></div></div>`:""}
   <div class="field"><label>Conservazione${sala?" dopo l'apertura":" in frigo a +4 °C"}${sala?" (vuoto = secondo etichetta del produttore)":""}</label>
@@ -989,7 +989,7 @@ function schedaManuale(reparto){
     if([d,sv,cg].some(x=>x!==null && (isNaN(x)||x<=0))) return toast("Controlla i numeri dei tempi",true);
     if(!sala && !d) return toast("Indica per quanto si conserva",true);
     const prep={nome, reparto, attivo:true, ordine:99, allergeni:[...m.querySelectorAll("#mal input:checked")].map(x=>x.dataset.al),
-      sezione: cuc? val("#msz") : null,
+      sezione: sezioniDi(reparto)? val("#msz") : null,
       durata_ore: d? Math.round(d*Number(val("#mdu"))) : null,
       durata_sottovuoto_ore: sv? Math.round(sv*24) : null,
       durata_congelato_giorni: cg? Math.round(cg) : null,
@@ -1020,7 +1020,7 @@ async function viewProduzione(reparto){
   const scadute = attive.filter(p=>p.scade_il && new Date(p.scade_il)<now);
   const inFrigo = {}; attive.forEach(p=>{ const k=p.preparazione_id||p.nome; inFrigo[k]=inFrigo[k]||{n:0,scad:0}; inFrigo[k].n++; if(p.scade_il&&new Date(p.scade_il)<now) inFrigo[k].scad++; });
   let tab = TAB_PROD[reparto] || "nuova", sez = "tutti", cerca = "";
-  const gruppi = gruppiPrep(preps), conSezioni = gruppi.length>1 || (gruppi[0]&&gruppi[0][0]);
+  const gruppi = gruppiPrep(preps, reparto), conSezioni = gruppi.length>1 || (gruppi[0]&&gruppi[0][0]);
   const card = p=>{ const f=inFrigo[p.id]||inFrigo[p.nome];
     const dur = p.durata_ore? durTxt(p.durata_ore) : reparto==="sala"? (p.tipo_base==="aperto"?"aperto il":"preparato il") : "";
     return `<button class="pcard" data-id="${p.id}"><span class="nm">${esc(p.nome)}</span><span class="ft"><span>${dur}</span>${f?`<span class="infr${f.scad?" bad":""}">${f.n} in frigo</span>`:""}</span></button>`; };
@@ -1072,10 +1072,13 @@ function rigaLotto(p){
     ${p.stato==="attivo"?`<div class="az"><button data-act="stampa" data-id="${p.id}" title="Ristampa">🖨</button><button class="ok lbl" data-act="consumato" data-id="${p.id}">✓ Finito</button><button class="del lbl" data-act="eliminato" data-id="${p.id}">🗑 Buttato</button></div>`:""}</div>`;
 }
 const SEZIONI = {antipasti:"Antipasti", primi:"Primi", secondi:"Secondi", dolci:"Dolci", base:"Preparazioni base"};
-function gruppiPrep(preps){
-  if(!preps.some(p=>p.sezione)) return [[null,preps]];
-  const out=Object.entries(SEZIONI).map(([k,t])=>[t,preps.filter(p=>p.sezione===k)]).filter(g=>g[1].length);
-  const altre=preps.filter(p=>!SEZIONI[p.sezione]); if(altre.length) out.push(["Altre preparazioni",altre]);
+const SEZIONI_PANINI = {salse:"Salse", salumi:"Salumi", topping:"Topping", vari:"Prodotti vari"};
+const sezioniDi = reparto => reparto==="panini" ? SEZIONI_PANINI : reparto==="cucina" ? SEZIONI : null;
+function gruppiPrep(preps, reparto="cucina"){
+  const SZ = sezioniDi(reparto) || {};
+  if(!preps.some(p=>SZ[p.sezione])) return [[null,preps]];
+  const out=Object.entries(SZ).map(([k,t])=>[t,preps.filter(p=>p.sezione===k)]).filter(g=>g[1].length);
+  const altre=preps.filter(p=>!SZ[p.sezione]); if(altre.length) out.push([reparto==="panini"?"Altro":"Altre preparazioni",altre]);
   return out;
 }
 const durTxt = h => h>=48 && h%24===0 ? (h/24)+" gg" : h+" h";
@@ -1669,7 +1672,7 @@ function stScad(s){ if(!s.ultima_data) return "bad"; const p=prossima(s); if(p<s
 // ====== PANNELLO OPERATIVO (nascosto) ======
 const ADMIN = {
   preparazioni:{t:"Preparazioni e panini", order:["reparto","ordine","nome"], fields:[
-    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini","sala"]},{k:"sezione",l:"Sezione (solo cucina)",type:"select",opts:["","antipasti","primi","secondi","dolci","base"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
+    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini","sala"]},{k:"sezione",l:"Sezione (cucina: antipasti…base · panini: salse, salumi, topping, vari)",type:"select",opts:["","antipasti","primi","secondi","dolci","base","salse","salumi","topping","vari"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
     {k:"durata_ore",l:"Conservazione fresco / aperto (ore, vuoto = non indicata)",type:"number"},{k:"conservazione_a",l:"Si conserva",type:"select",opts:["frigo","ambiente"]},{k:"tipo_base",l:"Etichetta sala proposta (solo sala)",type:"select",opts:["aperto","fresco"]},{k:"durata_sottovuoto_ore",l:"Conservazione sottovuoto (ore, vuoto = non previsto)",type:"number"},
     {k:"durata_abbattuto_ore",l:"Conservazione abbattuto (ore, vuoto = come fresco)",type:"number"},
     {k:"durata_congelato_giorni",l:"Conservazione congelato, a −18 °C (giorni, vuoto = non si congela)",type:"number"},
