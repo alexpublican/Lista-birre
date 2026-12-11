@@ -1072,7 +1072,7 @@ function rigaLotto(p){
     ${p.stato==="attivo"?`<div class="az"><button data-act="stampa" data-id="${p.id}" title="Ristampa">🖨</button><button class="ok lbl" data-act="consumato" data-id="${p.id}">✓ Finito</button><button class="del lbl" data-act="eliminato" data-id="${p.id}">🗑 Buttato</button></div>`:""}</div>`;
 }
 const SEZIONI = {antipasti:"Antipasti", primi:"Primi", secondi:"Secondi", dolci:"Dolci", base:"Preparazioni base"};
-const SEZIONI_PANINI = {salse:"Salse", salumi:"Salumi", topping:"Topping", vari:"Prodotti vari"};
+const SEZIONI_PANINI = {salse:"Salse", salumi:"Salumi", formaggi:"Formaggi", topping:"Topping", vari:"Prodotti vari"};
 const sezioniDi = reparto => reparto==="panini" ? SEZIONI_PANINI : reparto==="cucina" ? SEZIONI : null;
 function gruppiPrep(preps, reparto="cucina"){
   const SZ = sezioniDi(reparto) || {};
@@ -1672,7 +1672,7 @@ function stScad(s){ if(!s.ultima_data) return "bad"; const p=prossima(s); if(p<s
 // ====== PANNELLO OPERATIVO (nascosto) ======
 const ADMIN = {
   preparazioni:{t:"Preparazioni e panini", order:["reparto","ordine","nome"], fields:[
-    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini","sala"]},{k:"sezione",l:"Sezione (cucina: antipasti…base · panini: salse, salumi, topping, vari)",type:"select",opts:["","antipasti","primi","secondi","dolci","base","salse","salumi","topping","vari"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
+    {k:"nome",l:"Nome",req:1},{k:"reparto",l:"Reparto",type:"select",opts:["cucina","panini","sala"]},{k:"sezione",l:"Sezione (cucina: antipasti…base · panini: salse, salumi, formaggi, topping, vari)",type:"select",opts:["","antipasti","primi","secondi","dolci","base","salse","salumi","formaggi","topping","vari"]},{k:"categoria",l:"Categoria manuale (1–7)",type:"number"},
     {k:"durata_ore",l:"Conservazione fresco / aperto (ore, vuoto = non indicata)",type:"number"},{k:"conservazione_a",l:"Si conserva",type:"select",opts:["frigo","ambiente"]},{k:"tipo_base",l:"Etichetta sala proposta (solo sala)",type:"select",opts:["aperto","fresco"]},{k:"durata_sottovuoto_ore",l:"Conservazione sottovuoto (ore, vuoto = non previsto)",type:"number"},
     {k:"durata_abbattuto_ore",l:"Conservazione abbattuto (ore, vuoto = come fresco)",type:"number"},
     {k:"durata_congelato_giorni",l:"Conservazione congelato, a −18 °C (giorni, vuoto = non si congela)",type:"number"},
