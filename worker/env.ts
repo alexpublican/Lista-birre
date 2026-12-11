@@ -1,6 +1,10 @@
 // Impostazioni del server. Le chiavi segrete si inseriscono nel pannello Cloudflare
 // (Worker → Settings → Variables and Secrets), mai nel codice.
+import type { DONamespace } from "./zebra";
+
 export interface Env {
+  /** Stampante etichette Zebra (Durable Object con le connessioni Cloud Connect) */
+  ZEBRA?: DONamespace;
   ASSETS: { fetch(req: Request | string): Promise<Response> };
   SUPABASE_URL: string;
   /** Chiave segreta Supabase (sb_secret_… oppure la vecchia service_role). SEGRETO */

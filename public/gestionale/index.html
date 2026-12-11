@@ -258,8 +258,74 @@ function labelHTML(p){
   <div class="pie"><div class="cod">${esc(p.codice||((p.reparto==="panini"?"P":p.reparto==="sala"?"S":"C")+"-····"))}</div>
   <div class="qr${p.codice?"":" vuoto"}">${p.codice?qrSVG(linkCodice(p.codice)):""}</div></div></div>`;
 }
-function printLabel(p, copie=1){ $("#print-area").innerHTML = Array(Math.max(1,copie)).fill(labelHTML(p)).join("");
+// Stampa dal telefono (AirPrint / PDF): usata quando la stampante Zebra non è collegata
+function printLabelBrowser(p, copie=1){ $("#print-area").innerHTML = Array(Math.max(1,copie)).fill(labelHTML(p)).join("");
   printWith("pl","@page{size:51mm 51mm;margin:0}"); }
+function printLabel(p, copie=1){
+  if(ZEBRA.collegata) return stampaZebra(p, copie);
+  printLabelBrowser(p, copie);
+}
+
+// ====== STAMPANTE ZEBRA (Cloud Connect: la stampante è collegata al server, si stampa da qualsiasi telefono) ======
+const ZEBRA = {collegata:false, pronta:false, visto:null, controllata:0};
+const apiZebra = (path, opt={}) => fetch("/api/gestionale/zebra/"+path, {...opt, headers:{...(opt.headers||{}), "x-gc-token":TOK||""}});
+async function statoZebra(){
+  try{ const r=await apiZebra("stato"); if(r.ok) Object.assign(ZEBRA, await r.json()); }catch(e){}
+  ZEBRA.controllata=Date.now(); return ZEBRA;
+}
+// Etichetta 51×51 mm in ZPL (203 dpi: 8 punti per mm → 406×406)
+function zplTesto(t){ return String(t??"").replace(/[\^~]/g," ").replace(/\s+/g," ").trim(); }
+function labelZPL(p, copie=1){
+  const opn = S.ops.find(o=>o.id===p.operatore_id)?.nome || "";
+  const sf = p.reparto==="sala" && p.tipo==="fresco";
+  const data = `${sf?"Preparato il":DATA_LBL[p.tipo]||"Prodotto il"} ${fmtD(p.prodotta_il).slice(0,5)} · ${fmtT(p.prodotta_il)}`;
+  const avviso = p.tipo==="scongelato"?"NON RICONGELARE":p.tipo==="congelato"?"Scongelato: non ricongelare":"";
+  const cod = p.codice||"";
+  return "^XA^CI28^PW406^LL406^LH0,0^MNY"+
+    "^FO18,16^A0N,24,24^FDBIRRERIA CASSINA^FS^FO18,44^GB370,3,3^FS"+
+    `^FO18,58^A0N,42,40^FB370,2,4,L^FD${zplTesto(p.nome)}^FS`+
+    `^FO18,152^A0N,30,28^FD${zplTesto(data)}^FS`+
+    `^FO18,190^A0N,24,24^FDOp. ${zplTesto(opn)}^FS`+
+    (avviso?`^FO18,226^GB${avviso.length>16?370:300},36,36^FS^FO26,232^A0N,28,28^FR^FD${zplTesto(avviso)}^FS`:"")+
+    (cod?`^FO18,348^A0N,40,38^FD${zplTesto(cod)}^FS^FO290,280^BQN,2,3^FDMA,${linkCodice(cod)}^FS`:"")+
+    `^PQ${Math.max(1,Math.min(50,copie|0||1))}^XZ`;
+}
+async function stampaZebra(p, copie=1){
+  try{
+    const r=await apiZebra("stampa",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({zpl:labelZPL(p,copie)})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.detail||"errore");
+    toast(copie>1?`🖨 ${copie} etichette inviate`:"🖨 Etichetta inviata");
+  }catch(e){
+    ZEBRA.collegata=false;
+    const m=modal(`<h3>Stampante non raggiungibile</h3><div class="muted" style="margin-bottom:12px">${esc(e.message||"")}. Controlla che sia accesa e collegata al Wi-Fi.</div>
+      <div class="mfoot"><button class="btn sec" id="x">Chiudi</button><button class="btn" id="tel">Stampa dal telefono</button></div>`);
+    m.querySelector("#x").onclick=closeModal;
+    m.querySelector("#tel").onclick=()=>{ closeModal(); printLabelBrowser(p, copie); };
+  }
+}
+async function viewStampante(){
+  app.innerHTML = header("🖨 Stampante etichette","#pannello")+`<div id="zs" class="blocco" style="padding-bottom:14px"><div class="muted">Controllo…</div></div>
+  <div class="blocco" style="padding-bottom:14px"><h3 style="margin-top:0">Collegamento (una volta sola)</h3>
+  <ol style="padding-left:20px;line-height:1.5;margin:0 0 12px">
+   <li>Tocca <b>Scarica file stampante</b> qui sotto e salvalo in <b>File</b>.</li>
+   <li>Apri l'app <b>Zebra Printer Setup Utility</b>, collegati alla stampante e vai su <b>File</b>.</li>
+   <li>Aggiungi il file <b>cassina-stampante.zpl</b> e tocca <b>Invia alla stampante</b>.</li>
+   <li>La stampante si riavvia e dopo circa un minuto qui risulta <b>collegata</b>.</li></ol>
+  <button class="btn" id="dl">⬇︎ Scarica file stampante</button></div>
+  <div style="display:flex;gap:10px;margin-top:12px"><button class="btn sec" id="rf">↻ Aggiorna</button><button class="btn ok" id="pv">Stampa di prova</button></div>`;
+  const disegna=async()=>{ await statoZebra(); const v=ZEBRA.visto?new Date(ZEBRA.visto):null;
+    $("#zs").innerHTML = ZEBRA.collegata
+      ? `<div style="font-size:20px;font-weight:800;color:var(--ok)">● Collegata</div><div class="muted">${ZEBRA.pronta?"Pronta a stampare":"In collegamento al canale di stampa…"}${v?` · ultimo contatto ${fmtT(v.toISOString())}`:""}</div>`
+      : `<div style="font-size:20px;font-weight:800;color:var(--bad)">● Non collegata</div><div class="muted">${v?`Ultimo contatto ${fmtDT(v.toISOString())}`:"Non si è ancora mai collegata"}. Le etichette si stampano dal telefono finché non è collegata.</div>`; };
+  $("#rf").onclick=disegna;
+  $("#dl").onclick=async()=>{ try{ const r=await apiZebra("configurazione"); if(!r.ok) throw new Error((await r.json().catch(()=>({}))).detail||"errore");
+      const url=URL.createObjectURL(await r.blob()); const a=document.createElement("a"); a.href=url; a.download="cassina-stampante.zpl"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(e){ toast("Download non riuscito: "+e.message,true); } };
+  $("#pv").onclick=async()=>{ await statoZebra(); if(!ZEBRA.collegata) return toast("La stampante non è collegata",true);
+    stampaZebra({nome:"Prova stampa", reparto:"cucina", tipo:"fresco", prodotta_il:new Date().toISOString(), operatore_id:S.op.id, codice:"C-0000"}); };
+  disegna();
+}
 function printDoc(){printWith("pd","@page{size:A4;margin:12mm}");}
 
 // ====== ACCESSO (nome + PIN, nessun account sul dispositivo) ======
@@ -269,13 +335,13 @@ async function caricaOps(){ S.ops = await q(sb.from("operatori").select("*").eq(
 let DOPO_ACCESSO = /^#c\//.test(location.hash) ? location.hash : null;   // QR inquadrato prima di entrare
 async function boot(){
   let tok=null; try{ tok=localStorage.getItem("gc_tok"); }catch(e){}
-  if(tok){ setToken(tok); const {data}=await sb.rpc("gc_chi_sono"); if(data){ S.op=data; await caricaOps(); return route(); } setToken(null); }
+  if(tok){ setToken(tok); const {data}=await sb.rpc("gc_chi_sono"); if(data){ S.op=data; await caricaOps(); statoZebra(); return route(); } setToken(null); }
   viewOperatore();
 }
 async function accedi(o, pin, salva=true){
   const {data,error}=await nuovoClient(null).rpc("gc_accedi",{p_operatore:o.id, p_pin:pin});
   if(error){ toast(error.message,true); return null; }
-  setToken(data.token, salva); S.op={id:data.id, nome:data.nome, ruolo:data.ruolo}; await caricaOps(); return data;
+  setToken(data.token, salva); S.op={id:data.id, nome:data.nome, ruolo:data.ruolo}; await caricaOps(); statoZebra(); return data;
 }
 async function esciSessione(){ try{ await sb.rpc("gc_esci"); }catch(e){} setToken(null); S.op=null; }
 async function viewOperatore(){
@@ -742,6 +808,7 @@ async function promemoriaSera(forza){
 }
 // app lasciata aperta: controlla ogni 5 minuti se è l'ora del promemoria
 setInterval(()=>{ if(["","#home"].includes(location.hash)) promemoriaSera(); }, 5*60e3);
+setInterval(()=>{ if(TOK && !document.hidden) statoZebra(); }, 2*60e3);
 // ====== CODICE ETICHETTA: scheda completa della produzione ======
 function normCodice(t){ t=String(t||"").toUpperCase().replace(/\s+/g,""); const m=t.match(/^([CPS])-?(\d{1,6})$/); return m? `${m[1]}-${m[2].padStart(4,"0")}` : t; }
 function cercaCodice(){
@@ -1602,8 +1669,10 @@ const ADMIN = {
 async function viewPannello(sub){
   if(S.op.ruolo!=="responsabile"){ app.innerHTML=header("Pannello operativo")+`<div class="hint">Accesso riservato al responsabile. Cambia operatore e entra con il tuo PIN.</div>`; return; }
   const IC={preparazioni:"🍲",apparecchi:"🌡️",operatori:"👥",pulizie_attivita:"🧽",fornitori:"🚚",scadenze:"🗓️"};
+  if(sub==="stampante") return viewStampante();
   if(!sub || !ADMIN[sub]){
-    app.innerHTML = header("Pannello operativo")+`<div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
+    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
+    statoZebra().then(z=>{ const e=$("#zst"); if(e) e.textContent=z.collegata?"· collegata":"· non collegata"; });
     Object.keys(ADMIN).forEach(async k=>{ const {count}=await sb.from(k).select("id",{count:"exact",head:true}); const e=$("#n_"+k); if(e && count!=null) e.textContent=`${count} voci`; });
     return;
   }

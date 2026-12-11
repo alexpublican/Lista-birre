@@ -80,10 +80,10 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
   }
 }
 
-type Operatore = { id: string; nome: string; ruolo: string };
+export type Operatore = { id: string; nome: string; ruolo: string };
 
 // Verifica il gettone di sessione del Gestionale e restituisce l'operatore collegato
-async function chiSono(req: Request): Promise<Operatore> {
+export async function chiSono(req: Request): Promise<Operatore> {
   const tok = req.headers.get("x-gc-token") || "";
   if (!/^[0-9a-f]{48}$/.test(tok)) throw new HttpError(401, "Accesso non valido");
   const res = await fetch(`${GEST_URL}/rest/v1/rpc/gc_chi_sono`, {

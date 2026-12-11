@@ -19,6 +19,11 @@
     "SUPABASE_URL": "https://fizctwlkmdngftolwrsd.supabase.co",
     "GEMINI_MODEL": "gemini-3-flash-preview"
   },
+  // Stampante etichette Zebra (Cloud Connect): un Durable Object tiene aperta la connessione della stampante
+  "durable_objects": {
+    "bindings": [{ "name": "ZEBRA", "class_name": "StampanteZebra" }]
+  },
+  "migrations": [{ "tag": "v1-zebra", "new_sqlite_classes": ["StampanteZebra"] }],
   "observability": { "enabled": true }
   // Segreti da impostare nel pannello Cloudflare (Settings → Variables and Secrets):
   // SUPABASE_SECRET_KEY, ADMIN_PIN, GEMINI_API_KEY, RESEND_API_KEY, EMAIL_FROM, APP_URL
