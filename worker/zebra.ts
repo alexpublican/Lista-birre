@@ -19,7 +19,10 @@ import { CA_RADICE } from "./zebraCa";
 interface WS {
   send(d: ArrayBuffer | Uint8Array): void;
   close(code?: number, reason?: string): void;
+  serializeAttachment(v: unknown): void;
+  deserializeAttachment(): unknown;
 }
+type Att = { tipo: string; da: number };
 interface DOStorage {
   get<T>(k: string): Promise<T | undefined>;
   put(k: string, v: unknown): Promise<void>;
@@ -113,8 +116,27 @@ export class StampanteZebra {
     await this.state.storage.put("log", r.slice(-40));
   }
 
-  private raw() { return this.state.getWebSockets("raw")[0]; }
-  private main() { return this.state.getWebSockets("main")[0]; }
+  // Il tipo di canale lo dice il primo messaggio (alcune versioni del firmware aprono anche il canale
+  // di stampa col sottoprotocollo v1.weblink.zebra.com): lo salvo come "allegato" della connessione.
+  private tipo(ws: WS): string { return ((ws.deserializeAttachment() as Att | null)?.tipo) || "?"; }
+  private canali(tipo: string) {
+    return this.state.getWebSockets()
+      .filter((w) => this.tipo(w) === tipo)
+      .sort((a, b) => ((b.deserializeAttachment() as Att).da || 0) - ((a.deserializeAttachment() as Att).da || 0));
+  }
+  private raw() {
+    const r = this.canali("raw")[0];
+    if (r) return r;
+    // canale aperto dopo la nostra richiesta ma che non si è ancora presentato
+    const m = this.canali("main")[0];
+    const da = m ? (m.deserializeAttachment() as Att).da : 0;
+    return this.canali("nuovo").find((w) => m && (w.deserializeAttachment() as Att).da > da);
+  }
+  private main() { return this.canali("main")[0]; }
+  // tengo solo la connessione più recente di quel tipo
+  private chiudiVecchi(tipo: string, tranne: WS) {
+    for (const w of this.canali(tipo)) if (w !== tranne) { try { w.close(1000, "sostituita"); } catch { /* già chiusa */ } }
+  }
   private apriRaw() {
     const m = this.main();
     if (m && !this.raw()) m.send(enc.encode(JSON.stringify({ open: "v1.raw.zebra.com" })));
@@ -140,10 +162,10 @@ export class StampanteZebra {
       await this.log("-", `richiesta: protocollo "${richiesti.join(",")}" auth ${req.headers.has("authorization") ? "sì" : "no"}`);
       if (!proto) return new Response("Protocollo non supportato", { status: 400 });
       const canale = PROTO[proto];
-      // una sola connessione per canale: chiudo quelle vecchie rimaste appese
-      for (const v of this.state.getWebSockets(canale)) { try { v.close(1000, "sostituita"); } catch { /* già chiusa */ } }
       const pair = new WebSocketPair();
       this.state.acceptWebSocket(pair[1], [canale]);
+      // provvisorio: il tipo vero arriva col primo messaggio (discovery = principale, channel_name = raw/config)
+      pair[1].serializeAttachment({ tipo: canale === "main" ? "nuovo" : canale, da: Date.now() } satisfies Att);
       await this.state.storage.put("visto", Date.now());
       await this.log(canale, "aperta");
       return new Response(null, {
@@ -183,30 +205,36 @@ export class StampanteZebra {
   }
 
   async webSocketMessage(ws: WS, msg: ArrayBuffer | string) {
-    const canale = this.state.getTags(ws)[0];
+    let canale = this.tipo(ws);
     const testo = typeof msg === "string" ? msg : dec.decode(msg);
     await this.state.storage.put("visto", Date.now());
     await this.log(canale, `messaggio ${typeof msg === "string" ? "testo" : "binario"}: ${testo.replace(/"discovery_b64"\s*:\s*"[^"]*"/, '"discovery_b64":"…"').slice(0, 150)}`);
-    if (canale === "main") {
-      try {
-        const j = JSON.parse(testo) as Record<string, unknown>;
-        if (j.discovery_b64) {
-          await this.state.storage.put("info", { unique_id: j.unique_id || null, collegata_il: Date.now() });
-          this.apriRaw(); // tengo aperto il canale di stampa: così le etichette escono subito
-        }
-      } catch { /* messaggio non JSON: ignoro */ }
+    let j: Record<string, unknown> | null = null;
+    try { j = JSON.parse(testo) as Record<string, unknown>; } catch { /* non JSON: risposta della stampante */ }
+    if (canale === "nuovo" || canale === "?") {
+      const nome = String(j?.channel_name || "");
+      canale = j?.discovery_b64 ? "main" : /raw/.test(nome) ? "raw" : /config/.test(nome) ? "config" : canale;
+      if (canale !== "nuovo" && canale !== "?") {
+        ws.serializeAttachment({ tipo: canale, da: Date.now() } satisfies Att);
+        this.chiudiVecchi(canale, ws);
+        await this.log(canale, "riconosciuto canale " + canale);
+      }
+    }
+    if (canale === "main" && j?.discovery_b64) {
+      await this.state.storage.put("info", { unique_id: j.unique_id || null, collegata_il: Date.now() });
+      this.apriRaw(); // tengo aperto il canale di stampa: così le etichette escono subito
     } else if (canale === "raw") {
       await this.svuotaCoda();
     }
   }
 
   async webSocketClose(ws: WS, code?: number, reason?: string, pulita?: boolean) {
-    await this.log(this.state.getTags(ws)[0] || "?", `chiusa codice ${code ?? "?"} ${reason || ""} ${pulita ? "" : "(interrotta)"}`);
+    await this.log(this.tipo(ws), `chiusa codice ${code ?? "?"} ${reason || ""} ${pulita ? "" : "(interrotta)"}`);
     try { ws.close(1000, "chiusa"); } catch { /* già chiusa */ }
   }
 
   async webSocketError(ws: WS, err?: unknown) {
-    await this.log(this.state.getTags(ws)[0] || "?", `errore ${String(err)}`);
+    await this.log(this.tipo(ws), `errore ${String(err)}`);
     try { ws.close(1011, "errore"); } catch { /* già chiusa */ }
   }
 }
