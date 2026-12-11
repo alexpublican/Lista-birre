@@ -349,7 +349,11 @@ async function esciSessione(){ try{ await sb.rpc("gc_esci"); }catch(e){} setToke
 async function viewOperatore(){
   S.op=null; let elenco=[];
   try{ elenco = await q(nuovoClient(null).rpc("gc_elenco_operatori")); }catch(e){}
+  const codQR = DOPO_ACCESSO ? normCodice(decodeURIComponent(DOPO_ACCESSO.slice(3))) : "";
   app.innerHTML=`<header class="top"><h1>Chi sei?</h1></header>
+  ${codQR?`<div class="blocco" style="padding-bottom:14px"><div style="font-weight:800;font-size:18px">🏷 Etichetta ${esc(codQR)}</div>
+    <div class="muted" style="margin:4px 0 10px">Operatore: tocca il tuo nome qui sotto. Il telefono ti ricorderà le prossime volte.</div>
+    <button class="btn sec big" id="ctrl">🔍 Accesso controllo (ATS / NAS)</button></div>`:""}
   <div class="grid-btns">${elenco.map(o=>`<button class="pbtn" data-id="${o.id}">${esc(o.nome)}<small>${esc(o.ruolo)}</small></button>`).join("")}</div>
   <div style="margin-top:16px"><button class="btn sec big" id="nuovoOp">+ Nuovo operatore</button></div>`;
   // nuovo operatore: entra il responsabile solo per questa operazione, senza restare collegato
@@ -357,6 +361,31 @@ async function viewOperatore(){
     editRow("operatori", null, async()=>{ await esciSessione(); viewOperatore(); }, async()=>{ await esciSessione(); }); }));
   app.querySelectorAll(".pbtn").forEach(b=>b.onclick=()=>{ const o=elenco.find(x=>x.id===b.dataset.id);
     askPin(o, async pin=>{ if(await accedi(o,pin)){ location.hash=DOPO_ACCESSO||"#home"; DOPO_ACCESSO=null; route(); } }); });
+  if(codQR) $("#ctrl").onclick=()=>askPin({nome:"controllo"}, async pin=>{
+    const {data,error}=await nuovoClient(null).rpc("gc_scheda_controllo",{p_codice:codQR, p_pin:pin});
+    if(error) return toast(error.message,true);
+    viewControllo(codQR, data); });
+}
+// Scheda in sola lettura per chi controlla (ATS/NAS), aperta dal QR con il PIN di controllo
+function viewControllo(cod, p){
+  const riga=(k,v)=>v?`<div class="row" style="padding:10px 14px"><div class="grow"><div class="su">${k}</div><div class="ti">${v}</div></div></div>`:"";
+  const sc=p?.scade_il?new Date(p.scade_il):null, scaduto=sc&&sc<new Date()&&p.stato==="attivo";
+  app.innerHTML=`<header class="top"><button class="back" id="esci">‹ Esci</button><h1>Etichetta ${esc(cod)}</h1></header>
+  <div class="banner" style="margin-bottom:12px">🔍 Consultazione per controllo – Birreria Cassina</div>
+  ${!p?`<div class="banner warn">Nessuna produzione con codice <b>${esc(cod)}</b>.</div>`:`<h2 style="margin-top:0">${esc(p.nome)}</h2>
+  <div style="margin-bottom:10px"><span class="chip ${p.stato==="attivo"?(scaduto?"bad":"ok"):""}">${scaduto?"scaduto":STATO_LBL[p.stato]||p.stato}</span> <span class="muted">${esc({cucina:"Cucina",panini:"Panini",sala:"Sala"}[p.reparto]||p.reparto)}</span></div>
+  <div class="list">
+    ${riga("Tipo", esc(TIPI_PROD[p.tipo]||p.tipo))}
+    ${riga(DATA_LBL[p.tipo]||"Prodotto il", fmtDT(p.prodotta_il))}
+    ${riga("Da consumare entro", sc? fmtDT(p.scade_il) : "")}
+    ${riga("Conservazione", esc(p.conservazione||""))}
+    ${riga("Quantità", p.quantita? esc(`${p.quantita} ${p.unita||""}`) : "")}
+    ${riga("Lotti materie prime", esc(p.lotti||""))}
+    ${riga("Allergeni", esc((p.allergeni||[]).join(", ")))}
+    ${riga("Operatore", esc(p.operatore||""))}
+    ${riga("Chiuso il", p.chiusa_il? fmtDT(p.chiusa_il) : "")}
+  </div>`}`;
+  $("#esci").onclick=()=>{ DOPO_ACCESSO=null; location.hash=""; viewOperatore(); };
 }
 function scegliResp(lista, cb){
   const resp=lista.filter(o=>o.ruolo==="responsabile");
