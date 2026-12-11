@@ -1107,7 +1107,8 @@ function nuovaProd(prep, reparto){
   <div class="field"><label>Quantità</label><div class="stepper"><button id="mn">−</button><input id="qt" inputmode="decimal" value="${qta}"><button id="pl">+</button></div>
   <input type="hidden" id="un" value="${esc(un)}"><div class="seg ung" id="ung" style="margin-top:10px">${unita.map(u=>`<button data-v="${esc(u)}" class="${u===un?"on":""}">${esc(u)}</button>`).join("")}</div></div>
   <div class="field"><label>Lotti materie prime (facoltativo)</label><input id="lt" placeholder="es. L2311 carne, L45 passata">
-  <button class="btn sec sm" id="ltm" style="margin-top:8px">📦 Scegli dalle merci arrivate</button><div id="ltp"></div></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sec sm" id="ltm">📦 Scegli dalle merci arrivate</button><button class="btn sec sm" id="ltf">📷 Foto etichetta</button></div>
+  <input type="file" id="ltfi" accept="image/*" capture="environment" style="display:none"><div id="ltfo"></div><div id="ltp"></div></div>
   <div class="field"><label>Etichette da stampare</label><div class="stepper"><button id="cm">−</button><input id="cp" value="1" inputmode="numeric"><button id="cpp">+</button></div></div>
   <div id="prev"></div>
   <div class="mfoot"><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva e stampa</button></div>`);
@@ -1124,6 +1125,9 @@ function nuovaProd(prep, reparto){
   m.querySelector("#cm").onclick=()=>step("#cp",-1,1); m.querySelector("#cpp").onclick=()=>step("#cp",1,1);
   ["#qt","#un","#lt","#nm"].forEach(s=>{ const e=m.querySelector(s); if(e) e.oninput=prev; });
   m.querySelector("#ltm").onclick=()=>sceltaLotti(m, prev);
+  // Lotto e scadenza letti dalla foto dell'etichetta della materia prima: la foto resta solo in memoria e non viene salvata
+  m.querySelector("#ltf").onclick=()=>m.querySelector("#ltfi").click();
+  m.querySelector("#ltfi").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(f) leggiEtichettaLotto(f, m.querySelector("#lt"), m.querySelector("#ltfo"), prev); };
   prev();
   m.querySelector("#x").onclick=closeModal;
   // Lotti dello stesso prodotto ancora attivi: si chiudono (finito / buttato) insieme alla nuova etichetta
@@ -1374,6 +1378,23 @@ function lettura(a){
 
 // ====== PULIZIE ======
 // Lotti dalle merci caricate nel ricevimento (ultimi 45 giorni)
+async function leggiEtichettaLotto(file, inp, out, dopo){
+  out.innerHTML=`<div class="banner warn" style="margin-top:8px">Leggo l'etichetta…</div>`;
+  try{
+    let b64=await aBase64(await rimpicciolisci(file));
+    const res=await fetch("/api/gestionale/leggi-etichetta",{method:"POST",headers:{"Content-Type":"application/json","x-gc-token":TOK||""},body:JSON.stringify({image:b64})});
+    b64=null;   // la foto non serve più
+    const d=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(d.detail||`errore ${res.status}`);
+    const L=(d.prodotti||[]).filter(x=>x.lotto||x.scadenza);
+    if(d.leggibile===false || !L.length){ out.innerHTML=`<div class="banner warn" style="margin-top:8px">Non trovo lotto o scadenza: rifai la foto più da vicino o scrivilo a mano.</div>`; return; }
+    const testi=L.map(x=>[x.prodotto, x.lotto?(/^l/i.test(x.lotto)?x.lotto:"lotto "+x.lotto):"", x.scadenza?`(scad. ${x.scadenza})`:""].filter(Boolean).join(" "));
+    const nuovi=testi.filter(t=>!inp.value.includes(t));
+    inp.value=[inp.value.trim(), ...nuovi].filter(Boolean).join(", ");
+    out.innerHTML=`<div class="banner ok" style="margin-top:8px">✓ Aggiunto: ${esc(testi.join(", "))}</div>`;
+    dopo&&dopo();
+  }catch(err){ out.innerHTML=`<div class="banner bad" style="margin-top:8px">Lettura non riuscita: ${esc(err.message||err)}. Scrivilo a mano.</div>`; }
+}
 async function sceltaLotti(m, prev){
   const box=m.querySelector("#ltp"), inp=m.querySelector("#lt");
   if(box.innerHTML){ box.innerHTML=""; return; }

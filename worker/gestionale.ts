@@ -30,6 +30,7 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
   try {
     if (req.method !== "POST") throw new HttpError(405, "Method Not Allowed");
     if (url.pathname === "/api/gestionale/invia-rapporto") return await inviaRapporto(req, env);
+    if (url.pathname === "/api/gestionale/leggi-etichetta") return await leggiEtichetta(req, env);
     if (url.pathname !== "/api/gestionale/leggi-documento") throw new HttpError(404, "Not Found");
 
     // Solo chi è entrato nel Gestionale con nome e PIN
@@ -63,7 +64,7 @@ export async function handleGestionale(req: Request, env: Env, url: URL): Promis
     let out: unknown = null;
     for (const model of modelli) {
       try {
-        out = await leggiConGemini(env, model, parts);
+        out = await leggiConGemini(env, model, parts, SYSTEM);
         break;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -96,6 +97,34 @@ export async function chiSono(req: Request): Promise<Operatore> {
   return op;
 }
 
+const SYSTEM_ETICHETTA =
+  "Leggi la foto dell'etichetta di un prodotto alimentare (confezione, cartone, sacchetto, vaschetta) usato in una cucina. " +
+  "Estrai solo ciò che è scritto, senza inventare. Rispondi solo con JSON in questa forma: " +
+  '{"prodotti":[{"prodotto":"denominazione breve del prodotto","produttore":"","lotto":"","scadenza":"GG/MM/AAAA"}],"leggibile":true|false}. ' +
+  "lotto è il codice di lotto (spesso preceduto da L, Lotto, LOT o Batch); scadenza è la data di scadenza o il termine minimo di conservazione " +
+  "(da consumarsi entro / preferibilmente entro / EXP / TMC), convertita in GG/MM/AAAA (se manca il giorno usa l'ultimo del mese). " +
+  "Se nella foto ci sono più etichette di prodotti diversi, metti un elemento per ciascuno. " +
+  'Per i campi assenti usa "". Se l\'etichetta non si legge, metti leggibile=false e prodotti=[].';
+
+// Legge lotto e scadenza dalla foto dell'etichetta di una materia prima (la foto non viene salvata)
+async function leggiEtichetta(req: Request, env: Env): Promise<Response> {
+  await chiSono(req);
+  if (!env.GEMINI_API_KEY) throw new HttpError(503, "Lettura automatica non configurata (manca GEMINI_API_KEY)");
+  const body = (await req.json().catch(() => null)) as { image?: unknown } | null;
+  const img = typeof body?.image === "string" ? body.image : "";
+  if (!img || img.length > MAX_BASE64) throw new HttpError(422, "Foto mancante o troppo grande");
+  const parts = [{ inline_data: { mime_type: "image/jpeg", data: img } }, { text: "Estrai prodotto, lotto e scadenza dall'etichetta." }];
+  const errori: string[] = [];
+  for (const model of [...new Set([...MODELLI_LETTURA, env.GEMINI_MODEL || DEFAULT_MODEL])]) {
+    try {
+      return json(await leggiConGemini(env, model, parts, SYSTEM_ETICHETTA));
+    } catch (e) {
+      errori.push(`${model}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  throw new HttpError(502, `Lettura non riuscita (${errori.map((x) => x.slice(0, 90)).join(" | ")})`);
+}
+
 const MAX_HTML = 3 * 1024 * 1024;
 
 // Invia per email il rapporto per il controllo ATS/NAS (solo responsabile e cucina)
@@ -121,12 +150,12 @@ async function inviaRapporto(req: Request, env: Env): Promise<Response> {
 }
 
 // Una chiamata a Gemini con le foto del documento; restituisce il JSON letto
-async function leggiConGemini(env: Env, model: string, parts: unknown[]): Promise<unknown> {
+async function leggiConGemini(env: Env, model: string, parts: unknown[], system: string): Promise<unknown> {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM }] },
+      systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts }],
       generationConfig: { responseMimeType: "application/json" },
     }),
