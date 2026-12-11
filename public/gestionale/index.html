@@ -313,11 +313,13 @@ async function viewStampante(){
    <li>Aggiungi il file <b>cassina-stampante.zpl</b> e tocca <b>Invia alla stampante</b>.</li>
    <li>La stampante si riavvia e dopo circa un minuto qui risulta <b>collegata</b>.</li></ol>
   <button class="btn" id="dl">⬇︎ Scarica file stampante</button></div>
-  <div style="display:flex;gap:10px;margin-top:12px"><button class="btn sec" id="rf">↻ Aggiorna</button><button class="btn ok" id="pv">Stampa di prova</button></div>`;
+  <div style="display:flex;gap:10px;margin-top:12px"><button class="btn sec" id="rf">↻ Aggiorna</button><button class="btn ok" id="pv">Stampa di prova</button></div>
+  <details class="sez" style="margin-top:14px"><summary style="padding:12px 14px;font-weight:700">Registro collegamenti</summary><div id="zlog" style="padding:0 14px 12px;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap"></div></details>`;
   const disegna=async()=>{ await statoZebra(); const v=ZEBRA.visto?new Date(ZEBRA.visto):null;
     $("#zs").innerHTML = ZEBRA.collegata
       ? `<div style="font-size:20px;font-weight:800;color:var(--ok)">● Collegata</div><div class="muted">${ZEBRA.pronta?"Pronta a stampare":"In collegamento al canale di stampa…"}${v?` · ultimo contatto ${fmtT(v.toISOString())}`:""}</div>`
-      : `<div style="font-size:20px;font-weight:800;color:var(--bad)">● Non collegata</div><div class="muted">${v?`Ultimo contatto ${fmtDT(v.toISOString())}`:"Non si è ancora mai collegata"}. Le etichette si stampano dal telefono finché non è collegata.</div>`; };
+      : `<div style="font-size:20px;font-weight:800;color:var(--bad)">● Non collegata</div><div class="muted">${v?`Ultimo contatto ${fmtDT(v.toISOString())}`:"Non si è ancora mai collegata"}. Le etichette si stampano dal telefono finché non è collegata.</div>`
+    const zl=$("#zlog"); if(zl) zl.textContent=(ZEBRA.registro||[]).slice().reverse().map(x=>`${fmtT(new Date(x.t).toISOString())}:${String(new Date(x.t).getSeconds()).padStart(2,"0")} [${x.c}] ${x.e}`).join("\n")||"Nessun evento"; };
   $("#rf").onclick=disegna;
   $("#dl").onclick=async()=>{ try{ const r=await apiZebra("configurazione"); if(!r.ok) throw new Error((await r.json().catch(()=>({}))).detail||"errore");
       const url=URL.createObjectURL(await r.blob()); const a=document.createElement("a"); a.href=url; a.download="cassina-stampante.zpl"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);

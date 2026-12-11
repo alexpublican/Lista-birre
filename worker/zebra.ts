@@ -106,6 +106,13 @@ function fileConfigurazione(indirizzo: string): string {
 export class StampanteZebra {
   constructor(private state: DOState, private env: Env) {}
 
+  // Registro degli ultimi eventi, per capire perché la stampante non si collega
+  private async log(canale: string, ev: string) {
+    const r = (await this.state.storage.get<{ t: number; c: string; e: string }[]>("log")) || [];
+    r.push({ t: Date.now(), c: canale, e: ev.slice(0, 200) });
+    await this.state.storage.put("log", r.slice(-40));
+  }
+
   private raw() { return this.state.getWebSockets("raw")[0]; }
   private main() { return this.state.getWebSockets("main")[0]; }
   private apriRaw() {
@@ -124,9 +131,13 @@ export class StampanteZebra {
     const url = new URL(req.url);
     if (url.pathname === "/ws") {
       const chiave = await this.state.storage.get<string>("chiave");
-      if (!chiave || url.searchParams.get("k") !== chiave) return new Response("Chiave non valida", { status: 403 });
+      if (!chiave || url.searchParams.get("k") !== chiave) {
+        await this.log("-", "chiave non valida");
+        return new Response("Chiave non valida", { status: 403 });
+      }
       const richiesti = (req.headers.get("sec-websocket-protocol") || "").split(",").map((s) => s.trim());
       const proto = richiesti.find((p) => PROTO[p]);
+      await this.log("-", `richiesta: protocollo "${richiesti.join(",")}" auth ${req.headers.has("authorization") ? "sì" : "no"}`);
       if (!proto) return new Response("Protocollo non supportato", { status: 400 });
       const canale = PROTO[proto];
       // una sola connessione per canale: chiudo quelle vecchie rimaste appese
@@ -134,6 +145,7 @@ export class StampanteZebra {
       const pair = new WebSocketPair();
       this.state.acceptWebSocket(pair[1], [canale]);
       await this.state.storage.put("visto", Date.now());
+      await this.log(canale, "aperta");
       return new Response(null, {
         status: 101,
         headers: { "Sec-WebSocket-Protocol": proto, "Content-Length": "0" },
@@ -151,6 +163,7 @@ export class StampanteZebra {
         pronta: !!this.raw(),
         visto: (await this.state.storage.get<number>("visto")) || null,
         info: (await this.state.storage.get<unknown>("info")) || null,
+        registro: (await this.state.storage.get<unknown>("log")) || [],
       });
     }
     if (url.pathname === "/stampa" && req.method === "POST") {
@@ -173,6 +186,7 @@ export class StampanteZebra {
     const canale = this.state.getTags(ws)[0];
     const testo = typeof msg === "string" ? msg : dec.decode(msg);
     await this.state.storage.put("visto", Date.now());
+    await this.log(canale, `messaggio ${typeof msg === "string" ? "testo" : "binario"}: ${testo.replace(/"discovery_b64"\s*:\s*"[^"]*"/, '"discovery_b64":"…"').slice(0, 150)}`);
     if (canale === "main") {
       try {
         const j = JSON.parse(testo) as Record<string, unknown>;
@@ -186,11 +200,13 @@ export class StampanteZebra {
     }
   }
 
-  async webSocketClose(ws: WS) {
+  async webSocketClose(ws: WS, code?: number, reason?: string, pulita?: boolean) {
+    await this.log(this.state.getTags(ws)[0] || "?", `chiusa codice ${code ?? "?"} ${reason || ""} ${pulita ? "" : "(interrotta)"}`);
     try { ws.close(1000, "chiusa"); } catch { /* già chiusa */ }
   }
 
-  async webSocketError(ws: WS) {
+  async webSocketError(ws: WS, err?: unknown) {
+    await this.log(this.state.getTags(ws)[0] || "?", `errore ${String(err)}`);
     try { ws.close(1011, "errore"); } catch { /* già chiusa */ }
   }
 }
