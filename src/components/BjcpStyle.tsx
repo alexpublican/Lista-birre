@@ -162,7 +162,7 @@ function StyleSheet({ s, data }: { s: BjcpStyle; data: BjcpData }) {
       </section>
 
       {/* Ingredienti */}
-      {(s.mi.length > 0 || s.hi.length > 0) && (
+      {(s.mi.length > 0 || s.hi.length > 0 || s.xi.length > 0) && (
         <section className="grid gap-5 sm:grid-cols-2">
           {s.mi.length > 0 && (
             <div>
@@ -195,6 +195,25 @@ function StyleSheet({ s, data }: { s: BjcpStyle; data: BjcpData }) {
                       <span>
                         <b className="font-semibold text-[#FAF4EE]">{h[0]}</b> <span className="text-[12px] text-[#9C8B7B]">{h[1]}</span>
                         <span className="block text-[13px] text-[#BFB0A3]">{h[2]}</span>
+                      </span>
+                    </li>
+                  ) : null;
+                })}
+              </ul>
+            </div>
+          )}
+          {s.xi.length > 0 && (
+            <div>
+              <H>{t("bjcp_extra")}</H>
+              <ul className="grid gap-2.5">
+                {s.xi.map((k) => {
+                  const x = data.extra[k];
+                  return x ? (
+                    <li key={k} className="flex gap-2.5 text-sm">
+                      <span className="mt-1 size-3.5 shrink-0 rounded-full border border-black/30 bg-[#C9862A]" />
+                      <span>
+                        <b className="font-semibold text-[#FAF4EE]">{x[0]}</b> <span className="text-[12px] text-[#9C8B7B]">{x[1]}</span>
+                        <span className="block text-[13px] text-[#BFB0A3]">{x[2]}</span>
                       </span>
                     </li>
                   ) : null;

@@ -132,6 +132,7 @@ export type BjcpStyle = {
   food: [string, string][];
   mi: string[];
   hi: string[];
+  xi: string[]; // ingredienti extra: cereali crudi, zuccheri, lattosio, spezie, frutta
 };
 
 export type BjcpData = {
@@ -140,6 +141,7 @@ export type BjcpData = {
   ax: string[];
   malt: Record<string, [string, string, number, string, string]>;
   hop: Record<string, [string, string, string, string]>;
+  extra: Record<string, [string, string, string, string]>; // nome, tipo, sentori, cosa dà alla birra
   styles: Record<string, BjcpStyle>;
 };
 
