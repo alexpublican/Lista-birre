@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import RatingStars from "@/components/RatingStars";
 import NotifyMe from "@/components/NotifyMe";
 import PhotoViewer from "@/components/PhotoViewer";
+import BjcpStyleChip from "@/components/BjcpStyle";
 
 export default function BeerCard({
   beer,
@@ -124,9 +125,9 @@ export default function BeerCard({
           {t(beer.posizione)}
         </span>
         {beer.stile && (
-          <span className="rounded-full border border-[#57422F] px-2.5 py-0.5 text-[#E5D5C5]" data-testid="beer-card-style">
-            {localizedStyle(beer, lang)}
-          </span>
+          <BjcpStyleChip stile={beer.stile} className="rounded-full border border-[#57422F] px-2.5 py-0.5 text-[#E5D5C5]">
+            <span data-testid="beer-card-style">{localizedStyle(beer, lang)}</span>
+          </BjcpStyleChip>
         )}
         {abvOf(beer) && (
           <span className="font-mono text-[#E5D5C5]" data-testid="beer-card-abv">

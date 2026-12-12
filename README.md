@@ -4,6 +4,14 @@ Copia del sito "lista-emergent" senza la parte Emergent. Aspetto e funzioni sono
 menu pubblico (porte Spina / Frigo / Cantina, `/classico`), area gestione con PIN (`/admin`),
 poster QR (`/poster`), schermo TV (`/tv`), avvisi email, voti, foto, logo, backup, traduzioni AI.
 
+## Schede degli stili BJCP (dal 12 dic 2026)
+
+- Nella scheda di una birra, **lo stile è toccabile** (sottolineato a puntini, con l'icona del libro) quando corrisponde a uno stile delle linee guida BJCP 2021. Si apre dal basso una scheda con: bicchiere del colore dello stile, codice e categoria, descrizione, ABV / IBU / colore SRM / OG / FG, profilo di gusto (7 barre da 0 a 5), malti e luppoli tipici con i loro sentori, 3 abbinamenti col cibo, esempi classici. Si chiude con la X, toccando fuori o col tasto "indietro".
+- Stessi dati dell'artefatto «Stili BJCP» (100 stili, categorie 1–27). Le etichette sono nelle 5 lingue; descrizioni, sentori e abbinamenti sono in italiano.
+- **Collegamento automatico**: lo stile scritto nella birra (testo libero) viene riconosciuto con regole di parole chiave in `src/lib/bjcp.ts` (`RULES`, vince la prima). Es. "Imperial stout in botte" → 20C, "Kriek" / "Lambic al lampone" → 23F, "Quadrupel trappista" → 26D. Stili non BJCP o miscele (Birra di Natale, Wild ale, Sidro, Mead, analcoliche, Session IPA, "Stout con lambic"…) restano testo normale. Per collegarne uno nuovo: aggiungere una riga alle regole.
+- **Peso**: le schede (`src/lib/bjcpData.json`, ~60 KB, ~18 KB compresso) si scaricano solo al primo tocco; finiscono anche nella copia offline. Nessun cambiamento al database.
+- Codice: `src/components/BjcpStyle.tsx` (chip + scheda), usato in `src/components/BeerCard.tsx`; testi `bjcp_*` in `src/lib/i18n.ts`.
+
 ## Menù completo (cucina, vini, distillati, caffetteria)
 
 La pagina iniziale `/` divide **Cosa bere** e **Cosa mangiare**:

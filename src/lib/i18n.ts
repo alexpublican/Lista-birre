@@ -324,6 +324,22 @@ const DICT = {
   kitchen_bar: { it: "Cucina e bar", en: "Kitchen & bar", de: "Küche & Bar", fr: "Cuisine & bar", es: "Cocina y bar" },
   photo_open: { it: "Apri foto", en: "Open photo", de: "Foto öffnen", fr: "Ouvrir la photo", es: "Abrir foto" },
   photo_close: { it: "Chiudi foto", en: "Close photo", de: "Foto schließen", fr: "Fermer la photo", es: "Cerrar foto" },
+  // Scheda dello stile BJCP (toccando lo stile della birra)
+  bjcp_open: { it: "Scheda dello stile", en: "Style sheet", de: "Stil-Steckbrief", fr: "Fiche du style", es: "Ficha del estilo" },
+  bjcp_close: { it: "Chiudi scheda", en: "Close", de: "Schließen", fr: "Fermer", es: "Cerrar" },
+  bjcp_loading: { it: "Carico la scheda…", en: "Loading…", de: "Wird geladen…", fr: "Chargement…", es: "Cargando…" },
+  bjcp_error: { it: "Scheda non disponibile senza connessione", en: "Not available offline", de: "Offline nicht verfügbar", fr: "Indisponible hors ligne", es: "No disponible sin conexión" },
+  bjcp_numbers: { it: "I numeri dello stile", en: "Style numbers", de: "Die Kennzahlen", fr: "Les chiffres du style", es: "Los números del estilo" },
+  bjcp_color: { it: "Colore", en: "Colour", de: "Farbe", fr: "Couleur", es: "Color" },
+  bjcp_bitter: { it: "Amaro", en: "Bitterness", de: "Bittere", fr: "Amertume", es: "Amargor" },
+  bjcp_profile: { it: "Profilo di gusto", en: "Flavour profile", de: "Geschmacksprofil", fr: "Profil gustatif", es: "Perfil de sabor" },
+  bjcp_malts: { it: "Malti tipici", en: "Typical malts", de: "Typische Malze", fr: "Malts typiques", es: "Maltas típicas" },
+  bjcp_hops: { it: "Luppoli tipici", en: "Typical hops", de: "Typische Hopfen", fr: "Houblons typiques", es: "Lúpulos típicos" },
+  bjcp_food: { it: "Con cosa abbinarla", en: "Food pairings", de: "Passt zu", fr: "Accords mets", es: "Maridajes" },
+  bjcp_examples: { it: "Esempi classici", en: "Classic examples", de: "Klassische Beispiele", fr: "Exemples classiques", es: "Ejemplos clásicos" },
+  bjcp_note: { it: "Valori dalle linee guida BJCP 2021: indicano lo stile, non questa birra in particolare. Il profilo di gusto è una stima indicativa.", en: "Figures from the BJCP 2021 guidelines: they describe the style, not this particular beer. Descriptions in Italian; the flavour profile is an estimate.", de: "Werte aus den BJCP-Richtlinien 2021: Sie beschreiben den Stil, nicht genau dieses Bier. Beschreibungen auf Italienisch; das Geschmacksprofil ist ein Richtwert.", fr: "Valeurs des directives BJCP 2021 : elles décrivent le style, pas cette bière en particulier. Descriptions en italien ; le profil gustatif est indicatif.", es: "Valores de las guías BJCP 2021: describen el estilo, no esta cerveza en concreto. Descripciones en italiano; el perfil de sabor es orientativo." },
+  bjcp_ax: { it: "Malto|Amaro|Luppolo|Fruttato|Speziato|Tostato|Acidità", en: "Malt|Bitter|Hops|Fruity|Spicy|Roasted|Sour", de: "Malz|Bitter|Hopfen|Fruchtig|Würzig|Röstig|Säure", fr: "Malt|Amer|Houblon|Fruité|Épicé|Torréfié|Acidité", es: "Malta|Amargo|Lúpulo|Afrutado|Especiado|Tostado|Acidez" },
+  bjcp_ferm: { it: "Lager|Ale|Ibrida|Acida / mista", en: "Lager|Ale|Hybrid|Sour / mixed", de: "Lager|Ale|Hybrid|Sauer / gemischt", fr: "Lager|Ale|Hybride|Acide / mixte", es: "Lager|Ale|Híbrida|Ácida / mixta" },
 } satisfies Record<string, Record<Lang, string>>;
 
 export type TKey = keyof typeof DICT;
