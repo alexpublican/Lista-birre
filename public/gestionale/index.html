@@ -1397,6 +1397,7 @@ async function vediFoto(path){
 
 // ====== FRIGO ======
 async function viewFrigo(numero){
+  if(numero && /^r\d+$/.test(numero)) return viewRegistroFrigo(numero.slice(1));
   app.innerHTML = header("Frigo e congelatori")+`<div id="tst" style="margin-bottom:10px"></div><div id="c"></div>`;
   const fr = await fridgeStatus();
   const mancano=fr.filter(f=>f.daFare);
@@ -1412,9 +1413,52 @@ async function viewFrigo(numero){
   // aperto dal QR dell'etichetta sul frigo (#frigo/7): apro subito la lettura di quell'apparecchio
   if(numero){ const a=fr.find(f=>String(f.numero)===String(numero)); history.replaceState(null,"","#frigo"); if(a) lettura(a); }
 }
+// Registro temperature di un apparecchio (dal QR sul frigo → 📋 Registro)
+async function viewRegistroFrigo(numero, giorni=30){
+  app.innerHTML = header(`Registro n. ${esc(numero)}`,"#frigo")+`<div id="c"><div class="muted">Carico…</div></div>`;
+  const [a] = await q(sb.from("apparecchi").select("*").eq("numero",Number(numero)).limit(1));
+  if(!a){ $("#c").innerHTML=`<div class="hint">Apparecchio n. ${esc(numero)} non trovato.</div>`; return; }
+  const dal = new Date(startDay().getTime()-(giorni-1)*864e5);
+  const L = await q(sb.from("letture").select("valore,created_at,operatore_id").eq("apparecchio_id",a.id).gte("created_at",dal.toISOString()).order("created_at",{ascending:false}).limit(1000));
+  const chip = {ok:"ok",warn:"warn",bad:"bad"};
+  const vals=L.map(l=>Number(l.valore));
+  const fuori=L.filter(l=>level(a,l.valore)!=="ok").length;
+  const giorniCon=new Set(L.map(l=>isoDate(new Date(l.created_at)))).size;
+  // grafico: valori nel tempo con la linea del limite
+  const W=340,H=130,P=26; let graf="";
+  if(L.length>1){
+    const t0=dal.getTime(), t1=Date.now(), lim=Number(a.limite);
+    const lo=Math.min(...vals,lim)-1, hi=Math.max(...vals,lim)+1;
+    const X=t=>P+(t-t0)/(t1-t0)*(W-P-6), Y=v=>6+(hi-v)/(hi-lo)*(H-24);
+    const pts=L.slice().reverse().map(l=>`${X(new Date(l.created_at).getTime()).toFixed(1)},${Y(Number(l.valore)).toFixed(1)}`).join(" ");
+    graf=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:#fff;border-radius:12px;border:1px solid var(--line);margin-bottom:12px">
+      <line x1="${P}" x2="${W-6}" y1="${Y(lim)}" y2="${Y(lim)}" stroke="#c0392b" stroke-dasharray="4 3"/>
+      <text x="${W-8}" y="${Y(lim)-4}" font-size="10" text-anchor="end" fill="#c0392b">limite ${gradi(lim)}</text>
+      <text x="4" y="12" font-size="10" fill="#888">${gradi(Math.round(hi))}</text><text x="4" y="${H-14}" font-size="10" fill="#888">${gradi(Math.round(lo))}</text>
+      <polyline points="${pts}" fill="none" stroke="#5a3a1e" stroke-width="2" stroke-linejoin="round"/>
+      ${L.filter(l=>level(a,l.valore)!=="ok").map(l=>`<circle cx="${X(new Date(l.created_at).getTime())}" cy="${Y(Number(l.valore))}" r="3.5" fill="#c0392b"/>`).join("")}
+      <text x="${P}" y="${H-2}" font-size="10" fill="#888">${fmtD(dal.toISOString()).slice(0,5)}</text><text x="${W-6}" y="${H-2}" font-size="10" fill="#888" text-anchor="end">oggi</text></svg>`;
+  }
+  const perGiorno={}; L.forEach(l=>{ const k=isoDate(new Date(l.created_at)); (perGiorno[k]=perGiorno[k]||[]).push(l); });
+  $("#c").innerHTML = `<h2 style="margin-top:0">${esc(a.nome)}</h2>
+    <div class="muted" style="margin-bottom:10px">${esc(TIPO_APP[a.tipo]||"")} · ${esc(a.zona||"")} · limite ≤ ${esc(a.limite)} °C</div>
+    <div class="tabs">${[7,30,90].map(g=>`<button data-g="${g}" class="${g===giorni?"on":""}">${g} giorni</button>`).join("")}</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+      <span class="chip">${L.length} letture</span><span class="chip">${giorniCon} giorni su ${giorni}</span>
+      ${vals.length?`<span class="chip">min ${gradi(Math.min(...vals))} · max ${gradi(Math.max(...vals))}</span>`:""}
+      <span class="chip ${fuori?"bad":"ok"}">${fuori?`${fuori} fuori limite`:"tutte nei limiti"}</span></div>
+    ${graf}
+    <button class="btn ok big" id="nuova" style="margin-bottom:14px">🌡️ Registra temperatura ora</button>
+    ${L.length? Object.entries(perGiorno).map(([g,R])=>`<div class="psez-tit">${fmtD(g+"T12:00:00")}</div><div class="list">${R.map(l=>{ const lv=level(a,l.valore);
+      return `<div class="row" style="padding:10px 14px"><div class="grow"><div class="ti">${gradi(l.valore)}</div><div class="su">${fmtT(l.created_at)} · ${esc(S.ops.find(o=>o.id===l.operatore_id)?.nome||"")}</div></div>
+      <span class="chip ${chip[lv]||""}">${esc(livelloNome(a,l.valore))}</span></div>`; }).join("")}</div>`).join("")
+      : `<div class="hint">Nessuna lettura negli ultimi ${giorni} giorni.</div>`}`;
+  $("#c").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>viewRegistroFrigo(numero, Number(b.dataset.g)));
+  $("#nuova").onclick=async()=>{ const fr=await fridgeStatus(); const x=fr.find(f=>f.id===a.id); if(x) lettura(x); };
+}
 function lettura(a){
   let v = a.tipo==="congelatore"?"-":"";
-  const m = modal(`<h3>n. ${a.numero} · ${esc(a.nome)}</h3><div class="muted">Limite ≤ ${a.limite} °C${a.last?` · ultima lettura ${a.last.valore} °C`:""}</div>
+  const m = modal(`<div style="display:flex;align-items:flex-start;gap:10px"><h3 style="flex:1;margin:0">n. ${a.numero} · ${esc(a.nome)}</h3><button class="btn sec sm" id="reg">📋 Registro</button></div><div class="muted">Limite ≤ ${a.limite} °C${a.last?` · ultima lettura ${a.last.valore} °C`:""}</div>
   <div class="pindots" id="vv" style="letter-spacing:2px"></div>
   <div class="pad">${[1,2,3,4,5,6,7,8,9,"−",0,","].map(k=>`<button data-k="${k}">${k}</button>`).join("")}</div>
   <div class="mfoot"><button class="btn sec" id="cl">Cancella</button><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva</button></div>`);
@@ -1422,6 +1466,7 @@ function lettura(a){
   upd();
   m.querySelectorAll(".pad button").forEach(b=>b.onclick=()=>{const k=b.dataset.k; if(k==="−") v = v.startsWith("-")? v.slice(1): "-"+v; else if(k===","){ if(!v.includes(".")) v+=(v===""||v==="-"?"0":"")+"."; } else v+=k; upd();});
   m.querySelector("#cl").onclick=()=>{v=""; upd();};
+  m.querySelector("#reg").onclick=()=>{ closeModal(); location.hash="#frigo/r"+a.numero; };
   m.querySelector("#x").onclick=closeModal;
   m.querySelector("#sv").onclick=async()=>{ let n=Number(v); if(v===""||v==="-"||isNaN(n)) return toast("Valore non valido",true);
     // un congelatore sopra lo zero è quasi sempre il segno meno dimenticato
@@ -1435,7 +1480,7 @@ function lettura(a){
     if(liv!=="Normale") modal(`<h3 class="${liv==="Attenzione"?"warn":"bad"}">${liv}: ${esc(a.nome)} a ${n} °C</h3><p style="font-size:19px">${esc(istruzioni(a,liv))}</p>
       ${liv!=="Attenzione"?`<p class="muted">Non conformità aperta: il responsabile la vede in “Altro”.</p>`:""}<div class="mfoot"><button class="btn" onclick="closeModal()">Ho capito</button></div>`);
     else toast("Registrato");
-    viewFrigo(); };
+    if(/^#frigo\/r\d+/.test(location.hash)) viewRegistroFrigo(String(a.numero)); else viewFrigo(); };
 }
 
 // ====== PULIZIE ======
