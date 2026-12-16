@@ -822,7 +822,7 @@ const ORA_PROMEMORIA = 23;
 const oraPromemoria = (d=new Date()) => d.getHours()>=ORA_PROMEMORIA;   // dalle 23 a mezzanotte; dopo mezzanotte è già il giorno nuovo
 async function compitiDelGiorno(){
   const [fr, pul] = await Promise.all([fridgeStatus(), puliziePending()]);
-  return {frigo: fr.filter(f=>f.daFare), pulizie: pul.items.filter(i=>i.frequenza==="giornaliera" && !i.fattaOggi)};
+  return {frigo: fr.filter(f=>f.daFare), pulizie: pul.items.filter(i=>(i.frequenza==="giornaliera" || i.scadenzaId) && i.dovuta && !i.fattaOggi)};
 }
 async function promemoriaSera(forza){
   if(!S.op || $("#mbg") || !oraPromemoria()) return;
@@ -915,7 +915,9 @@ async function raccogliAvvisi(){
   fr.filter(f=>f.lv==="bad").forEach(f=>add("bad","🌡️",`Frigo n.${f.numero} in allarme`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
   fr.filter(f=>f.lv==="warn").forEach(f=>add("warn","🌡️",`Frigo n.${f.numero} da controllare`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
   const pul = await puliziePending();
-  pul.scadute.forEach(i=>add("warn","🧽",`Pulizia in ritardo: ${i.descrizione}`,`${i.area} · ${i.frequenza} · ultima volta ${fmtDT(i.last.created_at)}`,"#pulizie"));
+  pul.scadute.forEach(i=>add("warn","🧽",`Pulizia in ritardo: ${i.descrizione}`,`${i.area} · ${i.frequenza} · ${i.last?"ultima volta "+fmtDT(i.last.created_at):"mai registrata"}`,"#pulizie"));
+  // il responsabile vede sempre anche le sanificazioni periodiche il giorno in cui sono da fare
+  if(isResp()) pul.items.filter(i=>i.scadenzaId && i.dovuta && !i.scaduta).forEach(i=>add("warn","🧽",`Da fare oggi: ${i.descrizione}`,`${i.area} · ${i.frequenza}${i.last?` · ultima volta ${fmtD(i.last.created_at)}`:""}`,"#pulizie"));
   // dalle 23: compiti del giorno ancora da registrare
   if(oraPromemoria()){ const c=await compitiDelGiorno();
     if(c.frigo.length) add("warn","📝",`Temperature di oggi: ${c.frigo.length} da compilare`,"Registra le temperature prima di chiudere","#frigo");
@@ -932,7 +934,7 @@ async function raccogliAvvisi(){
     q(sb.from("operatori").select("nome,attestato_scadenza").eq("attivo",true))
   ]);
   nc.forEach(n=>add("warn","⚠️",`Non conformità: ${n.origine||"segnalazione"}`,`${n.descrizione||""} · ${fmtD(n.created_at)}`,"#altro/nc"));
-  scad.filter(x=>stScad(x)==="bad").forEach(x=>add("warn","🗓️",`Scadenza superata: ${x.descrizione}`,x.ultima_data?`ultima volta il ${fmtD(x.ultima_data)}`:"mai registrata","#altro/scadenze"));
+  scad.filter(x=>stScad(x)==="bad" && !x.area_pulizie).forEach(x=>add("warn","🗓️",`Scadenza superata: ${x.descrizione}`,x.ultima_data?`ultima volta il ${fmtD(x.ultima_data)}`:"mai registrata","#altro/scadenze"));
   ops.filter(o=>o.attestato_scadenza && new Date(o.attestato_scadenza)<now).forEach(o=>add("warn","👥",`Attestato scaduto: ${o.nome}`,`scaduto il ${fmtD(o.attestato_scadenza)}`,"#altro/personale"));
   // variazioni di prezzo non ancora aperte (solo responsabile): una volta aperte restano nello storico del fornitore
   if(isResp()){ try{
@@ -1526,9 +1528,12 @@ const inizioGiornata = (d=new Date()) => { const x=new Date(d); if(x.getHours()<
 // Aree di pulizia per ruolo: sala vede solo le sue, cucina tutte le altre, il responsabile tutto
 const areaMia = a => S.op?.ruolo==="sala" ? AREE_SALA.includes(a.area) : S.op?.ruolo==="cucina" ? !AREE_SALA.includes(a.area) : true;
 async function puliziePending(){
-  const [att, reg] = await Promise.all([
+  const [att, reg, sca, sreg] = await Promise.all([
     q(sb.from("pulizie_attivita").select("*").eq("attivo",true).order("ordine")).then(a=>a.filter(areaMia)),
-    q(sb.from("pulizie_registro").select("*").gte("created_at", new Date(Date.now()-40*864e5).toISOString()).order("created_at",{ascending:false}))
+    q(sb.from("pulizie_registro").select("*").gte("created_at", new Date(Date.now()-40*864e5).toISOString()).order("created_at",{ascending:false})),
+    // scadenze periodiche (es. sanificazione macchina del ghiaccio) che compaiono nelle pulizie di un'area quando sono da fare
+    q(sb.from("scadenze").select("*").eq("attivo",true).not("area_pulizie","is",null)).then(a=>a.filter(x=>x.area_pulizie && areaMia({area:x.area_pulizie}))),
+    q(sb.from("scadenze_registro").select("scadenza_id,operatore_id,created_at,data").gte("created_at", new Date(Date.now()-90*864e5).toISOString()).order("created_at",{ascending:false}))
   ]);
   const last={}; reg.forEach(r=>{ if(!last[r.attivita_id]) last[r.attivita_id]=r; });
   const giorni={giornaliera:1, settimanale:7, mensile:30};
@@ -1540,6 +1545,12 @@ async function puliziePending(){
     // scaduta = non fatta entro la sua scadenza (le giornaliere: saltata ieri; le altre: oltre il periodo)
     const scaduta = !!l && (a.frequenza==="giornaliera" ? t<ieri : gg > giorni[a.frequenza]);
     return {...a, last:l, fattaOggi, dovuta, scaduta}; });
+  const domani=new Date(startDay().getTime()+864e5);
+  sca.forEach(x=>{ const r=sreg.find(z=>z.scadenza_id===x.id), p=prossima(x);
+    const fattaOggi = !!x.ultima_data && x.ultima_data===isoDate(oggi);
+    items.push({id:"s:"+x.id, scadenzaId:x.id, area:x.area_pulizie, descrizione:x.descrizione, frequenza:`ogni ${x.frequenza_giorni} giorni`, prodotto:x.note||"",
+      last: r? {created_at:r.created_at, operatore_id:r.operatore_id} : x.ultima_data? {created_at:x.ultima_data+"T12:00:00", operatore_id:null} : null,
+      fattaOggi, dovuta: !fattaOggi && (!x.ultima_data || p<domani), scaduta: !fattaOggi && !!x.ultima_data && p<startDay()}); });
   return {items, todo: items.filter(i=>i.dovuta).length, scadute: items.filter(i=>i.scaduta)};
 }
 async function viewPulizie(){
@@ -1552,7 +1563,12 @@ async function viewPulizie(){
     <div class="su">${i.scaduta?`<span class="chip bad">in ritardo</span> `:""}${esc(i.frequenza)}${i.prodotto?` · ${esc(i.prodotto)}`:""}${i.dosaggio?` (${esc(i.dosaggio)})`:""}${i.metodo?` · ${esc(i.metodo)}`:""}</div></div>
     ${i.fattaOggi? `<span class="chip ok">✓ ${fmtT(i.last.created_at)} ${esc(S.ops.find(o=>o.id===i.last.operatore_id)?.nome||"")}</span>` : `<button class="btn ok sm" data-id="${i.id}">Fatto</button>`}</div>`).join("")}</div>`).join("")
     : `<div class="hint">Nessuna pulizia prevista oggi.</div>`;
-  app.querySelectorAll("[data-id]").forEach(b=>b.onclick=async()=>{ await q(sb.from("pulizie_registro").insert({attivita_id:b.dataset.id, operatore_id:S.op.id})); toast("Fatto"); viewPulizie(); });
+  app.querySelectorAll("[data-id]").forEach(b=>b.onclick=async()=>{ b.disabled=true;
+    if(b.dataset.id.startsWith("s:")){ const id=b.dataset.id.slice(2), dt=isoDate(new Date());
+      await q(sb.from("scadenze_registro").insert({scadenza_id:id, data:dt, esito:"Regolare", operatore_id:S.op.id}));
+      await q(sb.from("scadenze").update({ultima_data:dt}).eq("id",id)); }
+    else await q(sb.from("pulizie_registro").insert({attivita_id:b.dataset.id, operatore_id:S.op.id}));
+    toast("Fatto"); viewPulizie(); });
 }
 
 // ====== SEGNALA ======
@@ -1718,7 +1734,7 @@ const ADMIN = {
     line:r=>r.ragione_sociale, sub:r=>`${r.stato}${r.prodotti?" · "+r.prodotti:""}`},
   scadenze:{t:"Scadenziario", order:["categoria","descrizione"], fields:[
     {k:"categoria",l:"Categoria",type:"select",opts:["manutenzione","infestanti","analisi","verifiche","altro"]},{k:"descrizione",l:"Descrizione",req:1},
-    {k:"frequenza_giorni",l:"Ogni quanti giorni",type:"number",req:1},{k:"ultima_data",l:"Ultima volta",type:"date"},{k:"note",l:"Note"},{k:"attivo",l:"Attivo",type:"bool"}],
+    {k:"frequenza_giorni",l:"Ogni quanti giorni",type:"number",req:1},{k:"ultima_data",l:"Ultima volta",type:"date"},{k:"area_pulizie",l:"Mostra nelle pulizie dell'area (quando è da fare)",type:"select",opts:["","Bar","Cantina","Servizi igienici e spogliatoio","Cucina","Magazzino"]},{k:"note",l:"Note"},{k:"attivo",l:"Attivo",type:"bool"}],
     line:r=>r.descrizione, sub:r=>`${r.categoria} · ogni ${r.frequenza_giorni} gg`}
 };
 async function viewPannello(sub){
