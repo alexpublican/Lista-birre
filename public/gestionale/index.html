@@ -167,6 +167,12 @@ table.allerg td:first-child,table.allerg th:first-child{text-align:left}
 .lbl .cod{font:800 13pt ui-monospace,Menlo,monospace;letter-spacing:.02em}
 .lbl .qr{width:17mm;height:17mm;flex:none} .lbl .qr svg{width:100%;height:100%;display:block}
 .lbl .qr.vuoto{border:1px dashed #999}
+.lbl .fn{font:900 30pt/1 system-ui,sans-serif;letter-spacing:-.02em}
+.lbl .ft{font-size:9pt;font-weight:900;letter-spacing:.06em;margin-top:.6mm}
+.lbl .fz{font-size:8pt;line-height:1.15}
+.lbl .qr.fq{width:19mm;height:19mm}
+.etgrid{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.etgrid .label-prev{margin:0}
 #print-area{display:none}
 @media print{
   body.pl > *:not(#print-area){display:none!important}
@@ -258,6 +264,58 @@ function labelHTML(p){
   <div class="pie"><div class="cod">${esc(p.codice||((p.reparto==="panini"?"P":p.reparto==="sala"?"S":"C")+"-····"))}</div>
   <div class="qr${p.codice?"":" vuoto"}">${p.codice?qrSVG(linkCodice(p.codice)):""}</div></div></div>`;
 }
+// ====== ETICHETTE IDENTIFICATIVE DI FRIGO E CONGELATORI (il QR apre la registrazione della temperatura) ======
+const TIPO_APP = {frigo:"FRIGORIFERO", congelatore:"CONGELATORE", bevande:"FRIGO BEVANDE"};
+const linkFrigo = n => `${location.origin}/gestionale/#frigo/${n}`;
+const gradi = v => { const n=Number(String(v).replace(",",".")); return isNaN(n)? String(v) : `${n>0?"+":""}${String(n).replace(".",",")} °C`; };
+const tempApp = a => `Temp. max ${gradi(a.limite)}`;   // niente "≤": il font della Zebra non lo stampa
+function etichettaFrigoHTML(a){
+  return `<div class="label-prev lbl"><div class="h">BIRRERIA CASSINA</div>
+  <div class="fn">N. ${esc(a.numero)}</div><div class="ft">${esc(TIPO_APP[a.tipo]||"FRIGORIFERO")}</div>
+  <div class="sm" style="font-weight:700">${esc(a.nome)}</div>
+  <div class="pie"><div class="fz"><b>${esc(tempApp(a))}</b><br>${esc(a.zona||"")}${a.contenuto?`<br>${esc(a.contenuto)}`:""}</div>
+  <div class="qr fq">${qrSVG(linkFrigo(a.numero))}</div></div></div>`;
+}
+function etichettaFrigoZPL(a){
+  return "^XA^CI28^PW406^LL406^LH0,0^MNY"+
+    "^FO18,16^A0N,24,24^FDBIRRERIA CASSINA^FS^FO18,44^GB370,3,3^FS"+
+    `^FO18,56^A0N,88,80^FDN. ${zplTesto(a.numero)}^FS`+
+    `^FO18,148^A0N,30,30^FD${zplTesto(TIPO_APP[a.tipo]||"FRIGORIFERO")}^FS`+
+    `^FO18,184^A0N,26,24^FB370,2,2,L^FD${zplTesto(a.nome)}^FS`+
+    `^FO18,262^A0N,24,22^FB255,1,0,L^FD${zplTesto(tempApp(a))}^FS`+
+    `^FO18,294^A0N,22,20^FB255,1,0,L^FD${zplTesto(a.zona||"")}^FS`+
+    `^FO18,322^A0N,20,18^FB255,3,2,L^FD${zplTesto(a.contenuto||"")}^FS`+
+    `^FO276,262^BQN,2,3^FDMA,${linkFrigo(a.numero)}^FS^XZ`;
+}
+async function stampaEtichetteFrigo(lista){
+  if(!lista.length) return toast("Scegli almeno un apparecchio",true);
+  if(ZEBRA.collegata){
+    try{ const r=await apiZebra("stampa",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({zpl:lista.map(etichettaFrigoZPL).join("\n")})});
+      const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.detail||"errore");
+      return toast(`🖨 ${lista.length} etichette inviate`);
+    }catch(e){ ZEBRA.collegata=false; toast("Stampante non raggiungibile: stampo dal telefono",true); }
+  }
+  $("#print-area").innerHTML = lista.map(etichettaFrigoHTML).join("");
+  printWith("pl","@page{size:51mm 51mm;margin:0}");
+}
+async function viewEtichetteFrigo(){
+  app.innerHTML = header("🏷 Etichette frigo","#pannello")+`<div class="muted" style="margin-bottom:10px">Un'etichetta per ogni frigo e congelatore, da attaccare sulla porta. Inquadrando il QR si apre subito la registrazione della temperatura di quell'apparecchio.</div>
+  <div id="c"><div class="muted">Carico…</div></div>`;
+  await statoZebra();
+  const L = await q(sb.from("apparecchi").select("*").eq("attivo",true).order("numero"));
+  const sel = new Set(L.map(a=>a.id));
+  const draw=()=>{ $("#c").innerHTML = `<div class="list" style="margin-bottom:12px">${L.map(a=>`<label class="row" style="padding:10px 14px;cursor:pointer"><input type="checkbox" data-id="${a.id}" ${sel.has(a.id)?"checked":""} style="width:22px;height:22px;margin-right:10px">
+      <div class="grow"><div class="ti">n. ${esc(a.numero)} · ${esc(a.nome)}</div><div class="su">${esc(TIPO_APP[a.tipo]||"")} · ${esc(a.zona||"")}</div></div></label>`).join("")}</div>
+    <div style="display:flex;gap:10px;margin-bottom:14px"><button class="btn sec" id="tutti">${sel.size===L.length?"Nessuno":"Tutti"}</button>
+    <button class="btn ok" id="st" style="flex:1">🖨 Stampa ${sel.size} etichett${sel.size===1?"a":"e"}${ZEBRA.collegata?"":" (dal telefono)"}</button></div>
+    <div class="etgrid">${L.filter(a=>sel.has(a.id)).map(etichettaFrigoHTML).join("")}</div>`;
+    $("#c").querySelectorAll("[data-id]").forEach(c=>c.onchange=()=>{ c.checked?sel.add(c.dataset.id):sel.delete(c.dataset.id); draw(); });
+    $("#tutti").onclick=()=>{ if(sel.size===L.length) sel.clear(); else L.forEach(a=>sel.add(a.id)); draw(); };
+    $("#st").onclick=()=>stampaEtichetteFrigo(L.filter(a=>sel.has(a.id)));
+  };
+  draw();
+}
+
 // Stampa dal telefono (AirPrint / PDF): usata quando la stampante Zebra non è collegata
 function printLabelBrowser(p, copie=1){ $("#print-area").innerHTML = Array(Math.max(1,copie)).fill(labelHTML(p)).join("");
   printWith("pl","@page{size:51mm 51mm;margin:0}"); }
@@ -334,7 +392,7 @@ function printDoc(){printWith("pd","@page{size:A4;margin:12mm}");}
 function nuovoClient(tok){ return supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{persistSession:false, autoRefreshToken:false}, global:{headers: tok?{"x-gc-token":tok}:{}}}); }
 function setToken(tok, salva=true){ TOK=tok||null; if(salva){ try{ tok? localStorage.setItem("gc_tok",tok) : localStorage.removeItem("gc_tok"); }catch(e){} } sb=nuovoClient(TOK); }
 async function caricaOps(){ S.ops = await q(sb.from("operatori").select("*").eq("attivo",true).order("nome")); }
-let DOPO_ACCESSO = /^#c\//.test(location.hash) ? location.hash : null;   // QR inquadrato prima di entrare
+let DOPO_ACCESSO = /^#(c|frigo)\//.test(location.hash) ? location.hash : null;   // QR inquadrato prima di entrare
 async function boot(){
   let tok=null; try{ tok=localStorage.getItem("gc_tok"); }catch(e){}
   if(tok){ setToken(tok); const {data}=await sb.rpc("gc_chi_sono"); if(data){ S.op=data; await caricaOps(); statoZebra(); return route(); } setToken(null); }
@@ -349,7 +407,7 @@ async function esciSessione(){ try{ await sb.rpc("gc_esci"); }catch(e){} setToke
 async function viewOperatore(){
   S.op=null; let elenco=[];
   try{ elenco = await q(nuovoClient(null).rpc("gc_elenco_operatori")); }catch(e){}
-  const codQR = DOPO_ACCESSO ? normCodice(decodeURIComponent(DOPO_ACCESSO.slice(3))) : "";
+  const codQR = DOPO_ACCESSO?.startsWith("#c/") ? normCodice(decodeURIComponent(DOPO_ACCESSO.slice(3))) : "";
   app.innerHTML=`<header class="top"><h1>Chi sei?</h1></header>
   ${codQR?`<div class="blocco" style="padding-bottom:14px"><div style="font-weight:800;font-size:18px">🏷 Etichetta ${esc(codQR)}</div>
     <div class="muted" style="margin:4px 0 10px">Operatore: tocca il tuo nome qui sotto. Il telefono ti ricorderà le prossime volte.</div>
@@ -460,7 +518,7 @@ async function route(){
   let [v, sub] = (location.hash.slice(1)||"home").split("/");
   if(isSala() && !SALA_OK.includes(v)) v="home";
   const views = {home:viewHome, produzione:()=>viewProduzione("cucina"), panini:()=>viewProduzione("panini"), sala:()=>viewProduzione("sala"), ricevimento:viewRicevimento,
-    frigo:viewFrigo, avvisi:viewAvvisi, c:()=>viewCodice(decodeURIComponent(sub||"")), pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
+    frigo:()=>viewFrigo(sub), avvisi:viewAvvisi, c:()=>viewCodice(decodeURIComponent(sub||"")), pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
   try{ await (views[v]||viewHome)(); window.scrollTo(0,0);} catch(e){ console.error(e); }
 }
 window.addEventListener("hashchange", route);
@@ -1338,7 +1396,7 @@ async function vediFoto(path){
 }
 
 // ====== FRIGO ======
-async function viewFrigo(){
+async function viewFrigo(numero){
   app.innerHTML = header("Frigo e congelatori")+`<div id="tst" style="margin-bottom:10px"></div><div id="c"></div>`;
   const fr = await fridgeStatus();
   const mancano=fr.filter(f=>f.daFare);
@@ -1351,6 +1409,8 @@ async function viewFrigo(){
     <div class="nm">${esc(f.nome)}</div><div class="v">${f.daFare? "da compilare" : Number(f.last.valore).toFixed(1)+" °C"}</div>
     <div class="n">${f.daFare? (f.last?`ultima: ${Number(f.last.valore).toFixed(1)} °C, ${ago(f.last.created_at)}`:"nessuna lettura") : ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore)}</div></button>`).join("")}</div>`).join("");
   app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>lettura(fr.find(f=>f.id===b.dataset.id)));
+  // aperto dal QR dell'etichetta sul frigo (#frigo/7): apro subito la lettura di quell'apparecchio
+  if(numero){ const a=fr.find(f=>String(f.numero)===String(numero)); history.replaceState(null,"","#frigo"); if(a) lettura(a); }
 }
 function lettura(a){
   let v = a.tipo==="congelatore"?"-":"";
@@ -1741,8 +1801,9 @@ async function viewPannello(sub){
   if(S.op.ruolo!=="responsabile"){ app.innerHTML=header("Pannello operativo")+`<div class="hint">Accesso riservato al responsabile. Cambia operatore e entra con il tuo PIN.</div>`; return; }
   const IC={preparazioni:"🍲",apparecchi:"🌡️",operatori:"👥",pulizie_attivita:"🧽",fornitori:"🚚",scadenze:"🗓️"};
   if(sub==="stampante") return viewStampante();
+  if(sub==="etichette-frigo") return viewEtichetteFrigo();
   if(!sub || !ADMIN[sub]){
-    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
+    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
     statoZebra().then(z=>{ const e=$("#zst"); if(e) e.textContent=z.collegata?"· collegata":"· non collegata"; });
     Object.keys(ADMIN).forEach(async k=>{ const {count}=await sb.from(k).select("id",{count:"exact",head:true}); const e=$("#n_"+k); if(e && count!=null) e.textContent=`${count} voci`; });
     return;
