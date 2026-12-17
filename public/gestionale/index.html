@@ -135,6 +135,7 @@ h2{font-size:19px;margin:22px 0 10px}
 .fridges{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 .fr{border:0;text-align:left;background:var(--card);border-radius:14px;padding:14px;box-shadow:0 1px 2px #0002;border-left:8px solid #ccc;cursor:pointer}
 .fr.todo{border-left-color:#bbb;background:#fff;outline:2px dashed #c9bfae;outline-offset:-2px} .fr.todo .v{color:var(--mute)}
+.fr.off{border-left-color:#999;background:#ecebe8;opacity:.8} .fr.off .v{color:var(--mute)}
 .fr.ok{border-left-color:var(--ok)} .fr.warn{border-left-color:#e8b74a} .fr.bad{border-left-color:var(--bad)} .fr.none{border-left-color:#bbb}
 .fr .n{font-size:13px;color:var(--mute)} .fr .nm{font-weight:700} .fr .v{font-size:28px;font-weight:800;margin-top:6px}
 .modal-bg{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;justify-content:center;z-index:50}
@@ -482,7 +483,8 @@ async function fridgeStatus(){
   const last={}; lett.forEach(l=>{ if(!last[l.apparecchio_id]) last[l.apparecchio_id]=l; });
   const g0=startDay();
   // daFare = nessuna lettura dalla mezzanotte di oggi: a mezzanotte i frigo tornano da compilare, a qualsiasi ora sia stata presa la lettura del giorno prima
-  return app_.map(a=>({...a, last:last[a.id]||null, lv: last[a.id]? level(a,last[a.id].valore):"none", daFare: !last[a.id] || new Date(last[a.id].created_at)<g0}));
+  // spento = apparecchio fermo (vuoto, in pulizia, fuori stagione): niente temperature da registrare e niente allarmi
+  return app_.map(a=>({...a, last:last[a.id]||null, lv: a.spento? "off" : last[a.id]? level(a,last[a.id].valore):"none", daFare: !a.spento && (!last[a.id] || new Date(last[a.id].created_at)<g0)}));
 }
 function level(a, v){
   v=Number(v);
@@ -1402,24 +1404,53 @@ async function viewFrigo(numero){
   const fr = await fridgeStatus();
   const mancano=fr.filter(f=>f.daFare);
   $("#tst").innerHTML = mancano.length
-    ? `<div class="banner warn">📝 Da compilare oggi: <b>${mancano.length}</b> su ${fr.length}. Tocca ogni apparecchio e inserisci la temperatura letta.</div>`
+    ? `<div class="banner warn">📝 Da compilare oggi: <b>${mancano.length}</b> su ${fr.filter(f=>!f.spento).length}. Tocca ogni apparecchio e inserisci la temperatura letta.</div>`
     : `<div class="banner ok">✓ Temperature di oggi tutte registrate.</div>`;
   const zone=[...new Set(fr.map(f=>f.zona))];
   $("#c").innerHTML = zone.map(z=>`<h2>${esc(z)}</h2><div class="fridges">${fr.filter(f=>f.zona===z).map(f=>`
     <button class="fr ${f.daFare?"todo":f.lv}" data-id="${f.id}"><div class="n">n. ${f.numero} · limite ≤ ${f.limite} °C${f.tipo==="bevande"?" · bevande":""}</div>
-    <div class="nm">${esc(f.nome)}</div><div class="v">${f.daFare? "da compilare" : Number(f.last.valore).toFixed(1)+" °C"}</div>
-    <div class="n">${f.daFare? (f.last?`ultima: ${Number(f.last.valore).toFixed(1)} °C, ${ago(f.last.created_at)}`:"nessuna lettura") : ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore)}</div></button>`).join("")}</div>`).join("");
-  app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>lettura(fr.find(f=>f.id===b.dataset.id)));
+    <div class="nm">${esc(f.nome)}</div><div class="v">${f.spento? "⏻ spento" : f.daFare? "da compilare" : Number(f.last.valore).toFixed(1)+" °C"}</div>
+    <div class="n">${f.spento? (f.spento_dal?`dal ${fmtD(f.spento_dal)}`:"") : f.daFare? (f.last?`ultima: ${Number(f.last.valore).toFixed(1)} °C, ${ago(f.last.created_at)}`:"nessuna lettura") : ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore)}</div></button>`).join("")}</div>`).join("");
+  app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>{ const f=fr.find(x=>x.id===b.dataset.id); f.spento? apparecchioSpento(f) : lettura(f); });
   // aperto dal QR dell'etichetta sul frigo (#frigo/7): apro subito la lettura di quell'apparecchio
-  if(numero){ const a=fr.find(f=>String(f.numero)===String(numero)); history.replaceState(null,"","#frigo"); if(a) lettura(a); }
+  if(numero){ const a=fr.find(f=>String(f.numero)===String(numero)); history.replaceState(null,"","#frigo"); if(a) (a.spento? apparecchioSpento(a) : lettura(a)); }
 }
+// ====== FRIGO SPENTO (vuoto, in pulizia, fuori stagione) ======
+function apparecchioSpento(a){
+  const m=modal(`<h3>n. ${a.numero} · ${esc(a.nome)}</h3><div class="banner" style="margin:8px 0 12px">⏻ In modalità spento${a.spento_dal?` dal ${fmtDT(a.spento_dal)}`:""}: non serve registrare la temperatura e non dà allarmi.</div>
+  <div class="mfoot"><button class="btn sec" id="x">Chiudi</button><button class="btn sec" id="reg">📋 Registro</button><button class="btn ok" id="on">Riaccendi</button></div>`);
+  m.querySelector("#x").onclick=closeModal;
+  m.querySelector("#reg").onclick=()=>{ closeModal(); location.hash="#frigo/r"+a.numero; };
+  m.querySelector("#on").onclick=()=>{ closeModal(); cambiaStatoApparecchio(a, false); };
+}
+function cambiaStatoApparecchio(a, spegni){
+  const m=modal(`<h3>${spegni?"Spegnere":"Riaccendere"} n. ${a.numero} · ${esc(a.nome)}?</h3>
+  ${spegni?`<div class="muted" style="margin-bottom:10px">Finché è spento non chiede la temperatura e non dà allarmi. Prima di spegnerlo svuotalo: il cibo va spostato in un altro frigo.</div>
+  <div class="field"><label>Motivo</label><div class="seg" id="mt">${["Vuoto / non usato","Pulizia o sbrinamento","Guasto","Fuori stagione"].map((t,i)=>`<button data-v="${t}" class="${i?"":"on"}">${t}</button>`).join("")}</div></div>`
+  :`<div class="muted" style="margin-bottom:10px">Quando ha raggiunto la temperatura, registra la prima lettura prima di rimetterci il cibo.</div>`}
+  <div class="mfoot"><button class="btn sec" id="x">Annulla</button><button class="btn ${spegni?"":"ok"}" id="ok">${spegni?"⏻ Spegni":"Riaccendi"}</button></div>`);
+  let motivo="Vuoto / non usato";
+  m.querySelectorAll("#mt button").forEach(b=>b.onclick=()=>{ motivo=b.dataset.v; m.querySelectorAll("#mt button").forEach(x=>x.classList.toggle("on",x===b)); });
+  m.querySelector("#x").onclick=closeModal;
+  m.querySelector("#ok").onclick=async()=>{
+    await q(sb.from("apparecchi").update({spento:spegni, spento_dal:spegni?new Date().toISOString():null}).eq("id",a.id));
+    await q(sb.from("apparecchi_stati").insert({apparecchio_id:a.id, spento:spegni, nota:spegni?motivo:null, operatore_id:S.op.id}));
+    if(spegni && motivo==="Guasto") await apriNC("Guasto attrezzatura", `${a.nome} (n. ${a.numero}) spento per guasto.`, {apparecchio_id:a.id});
+    closeModal(); toast(spegni?"Spento":"Riacceso");
+    if(/^#frigo\/r\d+/.test(location.hash)) viewRegistroFrigo(String(a.numero)); else viewFrigo();
+  };
+}
+
 // Registro temperature di un apparecchio (dal QR sul frigo → 📋 Registro)
 async function viewRegistroFrigo(numero, giorni=30){
   app.innerHTML = header(`Registro n. ${esc(numero)}`,"#frigo")+`<div id="c"><div class="muted">Carico…</div></div>`;
   const [a] = await q(sb.from("apparecchi").select("*").eq("numero",Number(numero)).limit(1));
   if(!a){ $("#c").innerHTML=`<div class="hint">Apparecchio n. ${esc(numero)} non trovato.</div>`; return; }
   const dal = new Date(startDay().getTime()-(giorni-1)*864e5);
-  const L = await q(sb.from("letture").select("valore,created_at,operatore_id").eq("apparecchio_id",a.id).gte("created_at",dal.toISOString()).order("created_at",{ascending:false}).limit(1000));
+  const [L, ST] = await Promise.all([
+    q(sb.from("letture").select("valore,created_at,operatore_id").eq("apparecchio_id",a.id).gte("created_at",dal.toISOString()).order("created_at",{ascending:false}).limit(1000)),
+    q(sb.from("apparecchi_stati").select("spento,nota,created_at,operatore_id").eq("apparecchio_id",a.id).gte("created_at",dal.toISOString()).order("created_at",{ascending:false}))
+  ]);
   const chip = {ok:"ok",warn:"warn",bad:"bad"};
   const vals=L.map(l=>Number(l.valore));
   const fuori=L.filter(l=>level(a,l.valore)!=="ok").length;
@@ -1439,7 +1470,9 @@ async function viewRegistroFrigo(numero, giorni=30){
       ${L.filter(l=>level(a,l.valore)!=="ok").map(l=>`<circle cx="${X(new Date(l.created_at).getTime())}" cy="${Y(Number(l.valore))}" r="3.5" fill="#c0392b"/>`).join("")}
       <text x="${P}" y="${H-2}" font-size="10" fill="#888">${fmtD(dal.toISOString()).slice(0,5)}</text><text x="${W-6}" y="${H-2}" font-size="10" fill="#888" text-anchor="end">oggi</text></svg>`;
   }
-  const perGiorno={}; L.forEach(l=>{ const k=isoDate(new Date(l.created_at)); (perGiorno[k]=perGiorno[k]||[]).push(l); });
+  // letture e accensioni/spegnimenti nella stessa cronologia
+  const eventi=[...L, ...ST.map(x=>({...x, stato:true}))].sort((x,y)=>new Date(y.created_at)-new Date(x.created_at));
+  const perGiorno={}; eventi.forEach(l=>{ const k=isoDate(new Date(l.created_at)); (perGiorno[k]=perGiorno[k]||[]).push(l); });
   $("#c").innerHTML = `<h2 style="margin-top:0">${esc(a.nome)}</h2>
     <div class="muted" style="margin-bottom:10px">${esc(TIPO_APP[a.tipo]||"")} · ${esc(a.zona||"")} · limite ≤ ${esc(a.limite)} °C</div>
     <div class="tabs">${[7,30,90].map(g=>`<button data-g="${g}" class="${g===giorni?"on":""}">${g} giorni</button>`).join("")}</div>
@@ -1448,21 +1481,27 @@ async function viewRegistroFrigo(numero, giorni=30){
       ${vals.length?`<span class="chip">min ${gradi(Math.min(...vals))} · max ${gradi(Math.max(...vals))}</span>`:""}
       <span class="chip ${fuori?"bad":"ok"}">${fuori?`${fuori} fuori limite`:"tutte nei limiti"}</span></div>
     ${graf}
-    <button class="btn ok big" id="nuova" style="margin-bottom:14px">🌡️ Registra temperatura ora</button>
-    ${L.length? Object.entries(perGiorno).map(([g,R])=>`<div class="psez-tit">${fmtD(g+"T12:00:00")}</div><div class="list">${R.map(l=>{ const lv=level(a,l.valore);
+    ${a.spento? `<div class="banner" style="margin-bottom:14px">⏻ Spento${a.spento_dal?` dal ${fmtDT(a.spento_dal)}`:""} <button class="btn ok sm" id="riacc" style="margin-left:8px">Riaccendi</button></div>`
+      : `<button class="btn ok big" id="nuova" style="margin-bottom:14px">🌡️ Registra temperatura ora</button>`}
+    ${eventi.length? Object.entries(perGiorno).map(([g,R])=>`<div class="psez-tit">${fmtD(g+"T12:00:00")}</div><div class="list">${R.map(l=>{
+      if(l.stato) return `<div class="row" style="padding:10px 14px;background:#ecebe8"><div class="grow"><div class="ti">${l.spento?"⏻ Spento":"✓ Riacceso"}</div><div class="su">${fmtT(l.created_at)} · ${esc(S.ops.find(o=>o.id===l.operatore_id)?.nome||"")}${l.nota?` · ${esc(l.nota)}`:""}</div></div></div>`;
+      const lv=level(a,l.valore);
       return `<div class="row" style="padding:10px 14px"><div class="grow"><div class="ti">${gradi(l.valore)}</div><div class="su">${fmtT(l.created_at)} · ${esc(S.ops.find(o=>o.id===l.operatore_id)?.nome||"")}</div></div>
       <span class="chip ${chip[lv]||""}">${esc(livelloNome(a,l.valore))}</span></div>`; }).join("")}</div>`).join("")
       : `<div class="hint">Nessuna lettura negli ultimi ${giorni} giorni.</div>`}`;
   $("#c").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>viewRegistroFrigo(numero, Number(b.dataset.g)));
-  $("#nuova").onclick=async()=>{ const fr=await fridgeStatus(); const x=fr.find(f=>f.id===a.id); if(x) lettura(x); };
+  if($("#nuova")) $("#nuova").onclick=async()=>{ const fr=await fridgeStatus(); const x=fr.find(f=>f.id===a.id); if(x) lettura(x); };
+  if($("#riacc")) $("#riacc").onclick=()=>cambiaStatoApparecchio(a, false);
 }
 function lettura(a){
   let v = a.tipo==="congelatore"?"-":"";
   const m = modal(`<div style="display:flex;align-items:flex-start;gap:10px"><h3 style="flex:1;margin:0">n. ${a.numero} · ${esc(a.nome)}</h3><button class="btn sec sm" id="reg">📋 Registro</button></div><div class="muted">Limite ≤ ${a.limite} °C${a.last?` · ultima lettura ${a.last.valore} °C`:""}</div>
   <div class="pindots" id="vv" style="letter-spacing:2px"></div>
   <div class="pad">${[1,2,3,4,5,6,7,8,9,"−",0,","].map(k=>`<button data-k="${k}">${k}</button>`).join("")}</div>
-  <div class="mfoot"><button class="btn sec" id="cl">Cancella</button><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva</button></div>`);
+  <div class="mfoot"><button class="btn sec" id="cl">Cancella</button><button class="btn sec" id="x">Annulla</button><button class="btn ok" id="sv">Salva</button></div>
+  <button class="btn sec sm" id="off" style="margin-top:10px;width:100%">⏻ Metti in modalità spento</button>`);
   const upd=()=>m.querySelector("#vv").textContent=(v||"…")+" °C";
+  m.querySelector("#off").onclick=()=>{ closeModal(); cambiaStatoApparecchio(a, true); };
   upd();
   m.querySelectorAll(".pad button").forEach(b=>b.onclick=()=>{const k=b.dataset.k; if(k==="−") v = v.startsWith("-")? v.slice(1): "-"+v; else if(k===","){ if(!v.includes(".")) v+=(v===""||v==="-"?"0":"")+"."; } else v+=k; upd();});
   m.querySelector("#cl").onclick=()=>{v=""; upd();};
