@@ -268,14 +268,20 @@ function labelHTML(p){
 // ====== SONDE AUTOMATICHE (Inkbird / Shelly) lette dalla presa Shelly che fa da ricevitore ======
 async function viewSonde(){
   app.innerHTML = header("📡 Sonde automatiche","#pannello")+`<div id="c"><div class="muted">Carico…</div></div>`;
-  const [S_, A, {data:chiave}] = await Promise.all([
+  const [S_, A, {data:chiave}, G] = await Promise.all([
     q(sb.from("sonde").select("*").order("visto",{ascending:false})),
     q(sb.from("apparecchi").select("id,numero,nome,sonda_id,tipo").eq("attivo",true).order("numero")),
-    sb.rpc("gc_chiave_sonde")
+    sb.rpc("gc_chiave_sonde"),
+    q(sb.from("sonde_gateway").select("*").order("visto",{ascending:false}))
   ]);
   const assoc = m => A.find(a=>(a.sonda_id||"").toUpperCase()===m);
   const recente = v => Date.now()-new Date(v).getTime() < 20*60e3;
   $("#c").innerHTML = `
+  <h3 style="margin:0 0 8px">Prese Shelly (ricevitori)</h3>
+  ${G.length? `<div class="list" style="margin-bottom:14px">${G.map(g=>{ const d=g.diag||{}, ok=recente(g.visto);
+    return `<div class="row" style="padding:10px 14px"><div class="grow"><div class="ti">${esc(g.nome)} <span class="chip ${ok?"ok":"bad"}" style="margin-left:6px">${ok?"collegata":"non risponde"}</span></div>
+    <div class="su">ultimo contatto ${ago(g.visto)} · Bluetooth ${d.scansione?"attivo":"<b>spento</b>"} · ${d.pacchetti??0} segnali sentiti · ${d.sonde??0} sonde Inkbird${d.errori?` · ${d.errori} errori (${esc(d.ultimoErrore||"")})`:""}</div></div></div>`; }).join("")}</div>`
+    : `<div class="hint" style="margin-bottom:14px">Nessuna presa ha ancora contattato il gestionale: lo script non è installato o non è avviato.</div>`}
   <h3 style="margin:0 0 8px">Sonde sentite dalle prese Shelly</h3>
   ${S_.length? `<div class="list" style="margin-bottom:14px">${S_.map(x=>{ const a=assoc(x.mac); return `<div class="row" style="padding:10px 14px;flex-wrap:wrap;gap:8px">
     <div class="grow" style="min-width:180px"><div class="ti">${x.valore!=null?gradi(x.valore):"–"} <span class="chip ${recente(x.visto)?"ok":"bad"}" style="margin-left:6px">${recente(x.visto)?"attiva":"silenziosa"}</span></div>
