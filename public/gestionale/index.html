@@ -265,6 +265,49 @@ function labelHTML(p){
   <div class="pie"><div class="cod">${esc(p.codice||((p.reparto==="panini"?"P":p.reparto==="sala"?"S":"C")+"-····"))}</div>
   <div class="qr${p.codice?"":" vuoto"}">${p.codice?qrSVG(linkCodice(p.codice)):""}</div></div></div>`;
 }
+// ====== SONDE AUTOMATICHE (Inkbird / Shelly) lette dalla presa Shelly che fa da ricevitore ======
+async function viewSonde(){
+  app.innerHTML = header("📡 Sonde automatiche","#pannello")+`<div id="c"><div class="muted">Carico…</div></div>`;
+  const [S_, A, {data:chiave}] = await Promise.all([
+    q(sb.from("sonde").select("*").order("visto",{ascending:false})),
+    q(sb.from("apparecchi").select("id,numero,nome,sonda_id,tipo").eq("attivo",true).order("numero")),
+    sb.rpc("gc_chiave_sonde")
+  ]);
+  const assoc = m => A.find(a=>(a.sonda_id||"").toUpperCase()===m);
+  const recente = v => Date.now()-new Date(v).getTime() < 20*60e3;
+  $("#c").innerHTML = `
+  <h3 style="margin:0 0 8px">Sonde sentite dalle prese Shelly</h3>
+  ${S_.length? `<div class="list" style="margin-bottom:14px">${S_.map(x=>{ const a=assoc(x.mac); return `<div class="row" style="padding:10px 14px;flex-wrap:wrap;gap:8px">
+    <div class="grow" style="min-width:180px"><div class="ti">${x.valore!=null?gradi(x.valore):"–"} <span class="chip ${recente(x.visto)?"ok":"bad"}" style="margin-left:6px">${recente(x.visto)?"attiva":"silenziosa"}</span></div>
+    <div class="su">${esc(x.modello||"")} · ${esc(x.mac)} · pila ${x.batteria??"?"}% · segnale ${x.rssi??"?"} dBm · ${ago(x.visto)}${x.gateway?` · ${esc(x.gateway)}`:""}</div></div>
+    <select data-mac="${esc(x.mac)}" style="padding:10px;border:2px solid var(--line);border-radius:10px;max-width:100%"><option value="">– non associata –</option>
+    ${A.map(a=>`<option value="${a.id}" ${a===assoc(x.mac)?"selected":""}>n. ${a.numero} · ${esc(a.nome)}</option>`).join("")}</select></div>`; }).join("")}</div>`
+    : `<div class="hint" style="margin-bottom:14px">Nessuna sonda ancora. Installa lo script nella presa Shelly qui sotto: dopo un minuto le sonde vicine compaiono qui, e scegli a quale frigo appartiene ciascuna.</div>`}
+  <details class="sez" ${S_.length?"":"open"}><summary style="padding:12px 14px;font-weight:700">Installa lo script nella presa Shelly</summary><div style="padding:0 14px 14px">
+  <ol style="padding-left:20px;line-height:1.5;margin:0 0 10px">
+   <li>Nell'app <b>Shelly Smart Control</b> apri la presa → impostazioni: <b>disattiva Matter</b> (con Matter attivo gli script non funzionano).</li>
+   <li>Sempre nelle impostazioni apri <b>Script</b> (oppure, col telefono sul Wi-Fi del locale, apri in Safari l'indirizzo IP della presa → <b>Scripts</b>).</li>
+   <li><b>Crea script</b>, chiamalo <i>Sonde Cassina</i>, incolla il testo copiato col tasto qui sotto e salva.</li>
+   <li>Tocca <b>Avvia</b> e attiva <b>Avvio automatico</b> (Run on startup).</li></ol>
+  <div class="field"><label>Nome della presa (es. Cucina, Cantina)</label><input id="gnome" value="Cucina"></div>
+  <button class="btn" id="cp">📋 Copia script</button> <span id="cpok" class="muted"></span></div></details>`;
+  $("#c").querySelectorAll("[data-mac]").forEach(sel=>sel.onchange=async()=>{
+    const mac=sel.dataset.mac, id=sel.value;
+    await q(sb.from("apparecchi").update({sonda_id:null}).eq("sonda_id",mac));
+    if(id) await q(sb.from("apparecchi").update({sonda_id:mac}).eq("id",id));
+    toast(id?"Sonda associata":"Sonda scollegata"); viewSonde(); });
+  // il testo lo preparo subito: su iPhone la copia funziona solo se avviene subito dopo il tocco
+  let modello="";
+  fetch("/gestionale/shelly-sonde.js",{cache:"no-store"}).then(r=>r.text()).then(t=>modello=t).catch(()=>{});
+  $("#cp").onclick=()=>{
+    if(!chiave) return toast("Solo il responsabile può copiare lo script",true);
+    if(!modello) return toast("Script non ancora caricato, riprova tra un attimo",true);
+    const t=modello.replace("__CHIAVE__",chiave).replace("__NOME__",($("#gnome").value||"Shelly").replace(/["\\]/g,""));
+    navigator.clipboard.writeText(t).then(()=>{ $("#cpok").textContent="✓ Copiato: incollalo nello script della presa"; })
+      .catch(()=>{ modal(`<h3>Copia lo script</h3><div class="muted" style="margin-bottom:8px">Tieni premuto nel riquadro → Seleziona tutto → Copia.</div><textarea style="width:100%;height:50vh;font:11px monospace">${esc(t)}</textarea><div class="mfoot"><button class="btn" onclick="closeModal()">Chiudi</button></div>`); });
+  };
+}
+
 // ====== ETICHETTE IDENTIFICATIVE DI FRIGO E CONGELATORI (il QR apre la registrazione della temperatura) ======
 const TIPO_APP = {frigo:"FRIGORIFERO", congelatore:"CONGELATORE", bevande:"FRIGO BEVANDE"};
 const linkFrigo = n => `${location.origin}/gestionale/#frigo/${n}`;
@@ -479,7 +522,7 @@ function header(title, back="#home"){
 async function fridgeStatus(){
   const app_ = await q(sb.from("apparecchi").select("*").eq("attivo",true).order("numero"));
   const since = new Date(Date.now()-3*864e5).toISOString();
-  const lett = await q(sb.from("letture").select("apparecchio_id,valore,created_at").gte("created_at",since).order("created_at",{ascending:false}).limit(2000));
+  const lett = await q(sb.from("letture").select("apparecchio_id,valore,created_at,origine").gte("created_at",since).order("created_at",{ascending:false}).limit(2000));
   const last={}; lett.forEach(l=>{ if(!last[l.apparecchio_id]) last[l.apparecchio_id]=l; });
   const g0=startDay();
   // daFare = nessuna lettura dalla mezzanotte di oggi: a mezzanotte i frigo tornano da compilare, a qualsiasi ora sia stata presa la lettura del giorno prima
@@ -1410,7 +1453,7 @@ async function viewFrigo(numero){
   $("#c").innerHTML = zone.map(z=>`<h2>${esc(z)}</h2><div class="fridges">${fr.filter(f=>f.zona===z).map(f=>`
     <button class="fr ${f.daFare?"todo":f.lv}" data-id="${f.id}"><div class="n">n. ${f.numero} · limite ≤ ${f.limite} °C${f.tipo==="bevande"?" · bevande":""}</div>
     <div class="nm">${esc(f.nome)}</div><div class="v">${f.spento? "⏻ spento" : f.daFare? "da compilare" : Number(f.last.valore).toFixed(1)+" °C"}</div>
-    <div class="n">${f.spento? (f.spento_dal?`dal ${fmtD(f.spento_dal)}`:"") : f.daFare? (f.last?`ultima: ${Number(f.last.valore).toFixed(1)} °C, ${ago(f.last.created_at)}`:"nessuna lettura") : ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore)}</div></button>`).join("")}</div>`).join("");
+    <div class="n">${f.spento? (f.spento_dal?`dal ${fmtD(f.spento_dal)}`:"") : f.daFare? (f.last?`ultima: ${Number(f.last.valore).toFixed(1)} °C, ${ago(f.last.created_at)}`:"nessuna lettura") : (f.last.origine==="sonda"?"📡 ":"")+ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore)}</div></button>`).join("")}</div>`).join("");
   app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>{ const f=fr.find(x=>x.id===b.dataset.id); f.spento? apparecchioSpento(f) : lettura(f); });
   // aperto dal QR dell'etichetta sul frigo (#frigo/7): apro subito la lettura di quell'apparecchio
   if(numero){ const a=fr.find(f=>String(f.numero)===String(numero)); history.replaceState(null,"","#frigo"); if(a) (a.spento? apparecchioSpento(a) : lettura(a)); }
@@ -1448,7 +1491,7 @@ async function viewRegistroFrigo(numero, giorni=30){
   if(!a){ $("#c").innerHTML=`<div class="hint">Apparecchio n. ${esc(numero)} non trovato.</div>`; return; }
   const dal = new Date(startDay().getTime()-(giorni-1)*864e5);
   const [L, ST] = await Promise.all([
-    q(sb.from("letture").select("valore,created_at,operatore_id").eq("apparecchio_id",a.id).gte("created_at",dal.toISOString()).order("created_at",{ascending:false}).limit(1000)),
+    q(sb.from("letture").select("valore,created_at,operatore_id,origine").eq("apparecchio_id",a.id).gte("created_at",dal.toISOString()).order("created_at",{ascending:false}).limit(1000)),
     q(sb.from("apparecchi_stati").select("spento,nota,created_at,operatore_id").eq("apparecchio_id",a.id).gte("created_at",dal.toISOString()).order("created_at",{ascending:false}))
   ]);
   const chip = {ok:"ok",warn:"warn",bad:"bad"};
@@ -1486,7 +1529,7 @@ async function viewRegistroFrigo(numero, giorni=30){
     ${eventi.length? Object.entries(perGiorno).map(([g,R])=>`<div class="psez-tit">${fmtD(g+"T12:00:00")}</div><div class="list">${R.map(l=>{
       if(l.stato) return `<div class="row" style="padding:10px 14px;background:#ecebe8"><div class="grow"><div class="ti">${l.spento?"⏻ Spento":"✓ Riacceso"}</div><div class="su">${fmtT(l.created_at)} · ${esc(S.ops.find(o=>o.id===l.operatore_id)?.nome||"")}${l.nota?` · ${esc(l.nota)}`:""}</div></div></div>`;
       const lv=level(a,l.valore);
-      return `<div class="row" style="padding:10px 14px"><div class="grow"><div class="ti">${gradi(l.valore)}</div><div class="su">${fmtT(l.created_at)} · ${esc(S.ops.find(o=>o.id===l.operatore_id)?.nome||"")}</div></div>
+      return `<div class="row" style="padding:10px 14px"><div class="grow"><div class="ti">${gradi(l.valore)}</div><div class="su">${fmtT(l.created_at)} · ${l.origine==="sonda"?"📡 sonda automatica":esc(S.ops.find(o=>o.id===l.operatore_id)?.nome||"")}</div></div>
       <span class="chip ${chip[lv]||""}">${esc(livelloNome(a,l.valore))}</span></div>`; }).join("")}</div>`).join("")
       : `<div class="hint">Nessuna lettura negli ultimi ${giorni} giorni.</div>`}`;
   $("#c").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>viewRegistroFrigo(numero, Number(b.dataset.g)));
@@ -1886,8 +1929,9 @@ async function viewPannello(sub){
   const IC={preparazioni:"🍲",apparecchi:"🌡️",operatori:"👥",pulizie_attivita:"🧽",fornitori:"🚚",scadenze:"🗓️"};
   if(sub==="stampante") return viewStampante();
   if(sub==="etichette-frigo") return viewEtichetteFrigo();
+  if(sub==="sonde") return viewSonde();
   if(!sub || !ADMIN[sub]){
-    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
+    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/sonde'">📡 Sonde temperatura automatiche</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
     statoZebra().then(z=>{ const e=$("#zst"); if(e) e.textContent=z.collegata?"· collegata":"· non collegata"; });
     Object.keys(ADMIN).forEach(async k=>{ const {count}=await sb.from(k).select("id",{count:"exact",head:true}); const e=$("#n_"+k); if(e && count!=null) e.textContent=`${count} voci`; });
     return;
