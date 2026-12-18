@@ -117,7 +117,7 @@ async function leggiEtichetta(req: Request, env: Env): Promise<Response> {
   const errori: string[] = [];
   for (const model of [...new Set([...MODELLI_LETTURA, env.GEMINI_MODEL || DEFAULT_MODEL])]) {
     try {
-      return json(await leggiConGemini(env, model, parts, SYSTEM_ETICHETTA));
+      return json(await leggiConGemini(env, model, parts, SYSTEM_ETICHETTA, true));
     } catch (e) {
       errori.push(`${model}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -150,16 +150,19 @@ async function inviaRapporto(req: Request, env: Env): Promise<Response> {
 }
 
 // Una chiamata a Gemini con le foto del documento; restituisce il JSON letto
-async function leggiConGemini(env: Env, model: string, parts: unknown[], system: string): Promise<unknown> {
+// veloce = etichette: ragionamento minimo e attesa più corta, così risponde in pochi secondi
+async function leggiConGemini(env: Env, model: string, parts: unknown[], system: string, veloce = false): Promise<unknown> {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts }],
-      generationConfig: { responseMimeType: "application/json" },
+      generationConfig: veloce
+        ? { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "minimal" } }
+        : { responseMimeType: "application/json" },
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(veloce ? 25_000 : 60_000),
   }).catch((e) => {
     throw new Error(e instanceof Error && e.name === "TimeoutError" ? "tempo scaduto" : "rete non raggiungibile");
   });

@@ -1372,7 +1372,7 @@ async function viewRicevimento(){
   $("#fotoGal").onchange=e=>{ const f=[...e.target.files]; e.target.value=""; aggiungi(f); };
 }
 // Foto più leggera (max 1800 px, JPEG) per salvarla e leggerla più in fretta
-async function rimpicciolisci(file){
+async function rimpicciolisci(file, maxLato=1600){
   // 1) createImageBitmap (più leggero sull'iPhone) 2) <img> classico 3) foto originale se è già un JPEG non enorme
   let src=null, w=0, h=0, chiudi=()=>{};
   try{ const bm=await createImageBitmap(file); src=bm; w=bm.width; h=bm.height; chiudi=()=>bm.close&&bm.close(); }
@@ -1382,7 +1382,7 @@ async function rimpicciolisci(file){
       src=img; w=img.naturalWidth; h=img.naturalHeight; chiudi=()=>URL.revokeObjectURL(url); }
     catch(e2){ if(/jpe?g/i.test(file.type) && file.size<6e6) return file; throw new Error("Questa foto non si riesce ad aprire: riprova o scegli dalla galleria"); }
   }
-  const k=Math.min(1,1600/Math.max(w,h)); const c=document.createElement("canvas");
+  const k=Math.min(1,maxLato/Math.max(w,h)); const c=document.createElement("canvas");
   c.width=Math.max(1,Math.round(w*k)); c.height=Math.max(1,Math.round(h*k)); c.getContext("2d").drawImage(src,0,0,c.width,c.height); chiudi();
   const blob=await new Promise(ok=>c.toBlob(ok,"image/jpeg",0.75));
   if(!blob){ if(/jpe?g/i.test(file.type) && file.size<6e6) return file; throw new Error("Foto non elaborata: riprova"); }
@@ -1527,7 +1527,7 @@ function lettura(a){
 async function leggiEtichettaLotto(file, inp, out, dopo){
   out.innerHTML=`<div class="banner warn" style="margin-top:8px">Leggo l'etichetta…</div>`;
   try{
-    let b64=await aBase64(await rimpicciolisci(file));
+    let b64=await aBase64(await rimpicciolisci(file, 1200));   // per lotto e scadenza basta una foto più piccola
     const res=await fetch("/api/gestionale/leggi-etichetta",{method:"POST",headers:{"Content-Type":"application/json","x-gc-token":TOK||""},body:JSON.stringify({image:b64})});
     b64=null;   // la foto non serve più
     const d=await res.json().catch(()=>({}));
