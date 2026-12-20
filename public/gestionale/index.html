@@ -218,6 +218,9 @@ const chiavePrezzo = (fornitoreId, r) => `${fornitoreId||"?"}|${codiceValido(r.c
 const euro = n => (n===null||n===undefined||n==="")? "" : Number(n).toLocaleString("it-IT",{style:"currency",currency:"EUR",minimumFractionDigits:2,maximumFractionDigits:4});
 const dataDoc = t => { const m=String(t||"").match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); if(!m) return null; const y=m[3].length===2?"20"+m[3]:m[3]; return `${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`; };
 const isResp = () => S.op?.ruolo==="responsabile";
+// ispettore ATS/NAS: solo consultazione dei registri (il database gli blocca qualsiasi modifica)
+const isIsp = () => S.op?.ruolo==="ispettore";
+const ISP_OK = ["home","altro","frigo","c"];
 const merceTxt = x => String(x.tipo_merce||"").split(",").map(k=>MERCI[k]?.l||k).join(", ");
 const tempTxt = x => x.temperature && typeof x.temperature==="object" ? Object.entries(x.temperature).map(([k,v])=>`${MERCI[k]?.l||k} ${v}`).join(" · ") : (x.temperatura??"");
 const MERCI = {deperibile:{l:"Deperibili",max:7},pesce:{l:"Pesce",max:5},surgelato:{l:"Surgelati",max:-18},secco:{l:"Secco / ambiente",max:null}};
@@ -569,6 +572,7 @@ async function route(){
   if(!S.op) return viewOperatore();
   let [v, sub] = (location.hash.slice(1)||"home").split("/");
   if(isSala() && !SALA_OK.includes(v)) v="home";
+  if(isIsp() && !ISP_OK.includes(v)) v="home";
   const views = {home:viewHome, produzione:()=>viewProduzione("cucina"), panini:()=>viewProduzione("panini"), sala:()=>viewProduzione("sala"), ricevimento:viewRicevimento,
     frigo:()=>viewFrigo(sub), avvisi:viewAvvisi, c:()=>viewCodice(decodeURIComponent(sub||"")), pulizie:viewPulizie, segnala:viewSegnala, altro:()=>viewAltro(sub), pannello:()=>viewPannello(sub)};
   try{ await (views[v]||viewHome)(); window.scrollTo(0,0);} catch(e){ console.error(e); }
@@ -593,6 +597,7 @@ window.addEventListener("hashchange", route);
 
 // ====== HOME ======
 async function viewHome(){
+  if(isIsp()) return viewHomeIspettore();
   app.innerHTML = `<header class="top"><h1>Gestionale Cassina</h1><span class="op">${esc(S.op.nome)}</span>
   <button class="gear" aria-label="Cerca codice etichetta" title="Cerca codice etichetta" onclick="cercaCodice()">🔎</button>
   ${S.op.ruolo==="responsabile"?`<button class="gear" aria-label="Pannello operativo" title="Pannello operativo" onclick="location.hash='#pannello'">⚙</button>`:""}
@@ -624,6 +629,18 @@ async function viewHome(){
   if(isSala()) tiles=[tSala, ...tiles.filter(t=>["#frigo","#pulizie","#ricevimento","#segnala"].includes(t.h))];
   else if(S.op.ruolo==="responsabile") tiles.splice(2,0,tSala);
   $("#tiles").innerHTML=tiles.map(t=>`<button class="tile ${t.cls||""}" onclick="location.hash='${t.h}'"><span class="ic">${t.ic}</span><span><div class="t">${t.t}</div><div class="s">${t.s}</div></span></button>`).join("");
+}
+
+// ====== AREA ISPEZIONE (profilo ISPETTORE, sola lettura) ======
+function viewHomeIspettore(){
+  const voci=[["#altro/rapporto","📑","Rapporto completo ATS / NAS","Tutti i registri di un periodo, da consultare, stampare o ricevere per mail"],
+    ["#frigo","🌡️","Frigoriferi e congelatori","Registro temperature di ogni apparecchio, con grafico"],
+    ...ALTRO.filter(a=>a.k!=="fornitori").map(a=>[`#altro/${a.k}`,a.ic,a.t,""]),
+    ["#altro/fornitori","🚚","Fornitori","Elenco fornitori e consegne"]];
+  app.innerHTML = `<header class="top"><h1>Ispezione ATS / NAS</h1><span class="op">${esc(S.op.nome)}</span><button class="gear" title="Cerca codice etichetta" onclick="cercaCodice()">🔎</button><button class="back" id="cambia">Esci</button></header>
+  <div class="banner" style="margin-bottom:14px">🔍 Consultazione in sola lettura dei registri HACCP della Birreria Cassina. Il 🔎 in alto apre la scheda di un prodotto dal codice dell'etichetta.</div>
+  <div class="list">${voci.map(([h,ic,t,s])=>`<div class="row" style="cursor:pointer;padding:14px" onclick="location.hash='${h}'"><span style="font-size:24px;margin-right:12px">${ic}</span><div class="grow"><div class="ti">${esc(t)}</div>${s?`<div class="su">${esc(s)}</div>`:""}</div><span class="muted">›</span></div>`).join("")}</div>`;
+  $("#cambia").onclick=async()=>{ await esciSessione(); location.hash="#home"; viewOperatore(); };
 }
 
 // ====== STORICO RICEVIMENTI (consultabile) ======
@@ -978,12 +995,12 @@ async function viewCodice(cod){
       ${riga("Operatore", esc(opName(p.operatore_id)))}
       ${riga("Chiuso il", p.chiusa_il? fmtDT(p.chiusa_il) : "")}
     </div>
-    <div class="mfoot" style="flex-wrap:wrap">
+    ${isIsp()?"":`<div class="mfoot" style="flex-wrap:wrap">
       <button class="btn sec" id="rs">🖨 Ristampa</button>
       ${p.stato==="attivo"?`<button class="btn sec" data-chiudi="consumato" data-id="${p.id}">✓ Finito</button><button class="btn bad" data-chiudi="eliminato" data-id="${p.id}">🗑 Buttato</button>`:""}
-    </div>
+    </div>`}
     <button class="btn sec big" style="margin-top:12px" onclick="cercaCodice()">🔎 Cerca un altro codice</button>`;
-  $("#rs").onclick=()=>printLabel(p);
+  if($("#rs")) $("#rs").onclick=()=>printLabel(p);
   legaChiusura($("#c"), ()=>viewCodice(cod));
 }
 
@@ -1454,7 +1471,7 @@ async function viewFrigo(numero){
   app.innerHTML = header("Frigo e congelatori")+`<div id="tst" style="margin-bottom:10px"></div><div id="c"></div>`;
   const fr = await fridgeStatus();
   const mancano=fr.filter(f=>f.daFare);
-  $("#tst").innerHTML = mancano.length
+  $("#tst").innerHTML = isIsp()? `<div class="banner">Tocca un frigo o congelatore per vedere il suo registro temperature.</div>` : mancano.length
     ? `<div class="banner warn">📝 Da compilare oggi: <b>${mancano.length}</b> su ${fr.filter(f=>!f.spento).length}. Tocca ogni apparecchio e inserisci la temperatura letta.</div>`
     : `<div class="banner ok">✓ Temperature di oggi tutte registrate.</div>`;
   const zone=[...new Set(fr.map(f=>f.zona))];
@@ -1463,9 +1480,9 @@ async function viewFrigo(numero){
     ${f.auto? `<div class="n" style="font-weight:800;color:${f.muta?"var(--bad)":"var(--ok)"}">${f.muta?"⚠️ Sonda non risponde: registra a mano":"📡 Automatico: non serve registrare"}</div>`:""}
     <div class="nm">${esc(f.nome)}</div><div class="v">${f.spento? "⏻ spento" : f.daFare? "da compilare" : Number(f.last.valore).toFixed(1)+" °C"}</div>
     <div class="n">${f.spento? (f.spento_dal?`dal ${fmtD(f.spento_dal)}`:"") : f.daFare? (f.last?`ultima: ${Number(f.last.valore).toFixed(1)} °C, ${ago(f.last.created_at)}`:"nessuna lettura") : (f.last.origine==="sonda"?"📡 ":"")+ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore)}</div></button>`).join("")}</div>`).join("");
-  app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>{ const f=fr.find(x=>x.id===b.dataset.id); f.spento? apparecchioSpento(f) : lettura(f); });
+  app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>{ const f=fr.find(x=>x.id===b.dataset.id); if(isIsp()) return location.hash="#frigo/r"+f.numero; f.spento? apparecchioSpento(f) : lettura(f); });
   // aperto dal QR dell'etichetta sul frigo (#frigo/7): apro subito la lettura di quell'apparecchio
-  if(numero){ const a=fr.find(f=>String(f.numero)===String(numero)); history.replaceState(null,"","#frigo"); if(a) (a.spento? apparecchioSpento(a) : lettura(a)); }
+  if(numero){ const a=fr.find(f=>String(f.numero)===String(numero)); if(isIsp() && a) return location.hash="#frigo/r"+a.numero; history.replaceState(null,"","#frigo"); if(a) (a.spento? apparecchioSpento(a) : lettura(a)); }
 }
 // ====== FRIGO SPENTO (vuoto, in pulizia, fuori stagione) ======
 function apparecchioSpento(a){
@@ -1533,8 +1550,8 @@ async function viewRegistroFrigo(numero, giorni=30){
       ${vals.length?`<span class="chip">min ${gradi(Math.min(...vals))} · max ${gradi(Math.max(...vals))}</span>`:""}
       <span class="chip ${fuori?"bad":"ok"}">${fuori?`${fuori} fuori limite`:"tutte nei limiti"}</span></div>
     ${graf}
-    ${a.spento? `<div class="banner" style="margin-bottom:14px">⏻ Spento${a.spento_dal?` dal ${fmtDT(a.spento_dal)}`:""} <button class="btn ok sm" id="riacc" style="margin-left:8px">Riaccendi</button></div>`
-      : `<button class="btn ok big" id="nuova" style="margin-bottom:14px">🌡️ Registra temperatura ora</button>`}
+    ${a.spento? `<div class="banner" style="margin-bottom:14px">⏻ Spento${a.spento_dal?` dal ${fmtDT(a.spento_dal)}`:""} ${isIsp()?"":`<button class="btn ok sm" id="riacc" style="margin-left:8px">Riaccendi</button>`}</div>`
+      : isIsp()? "" : `<button class="btn ok big" id="nuova" style="margin-bottom:14px">🌡️ Registra temperatura ora</button>`}
     ${eventi.length? Object.entries(perGiorno).map(([g,R])=>`<div class="psez-tit">${fmtD(g+"T12:00:00")}</div><div class="list">${R.map(l=>{
       if(l.stato) return `<div class="row" style="padding:10px 14px;background:#ecebe8"><div class="grow"><div class="ti">${l.spento?"⏻ Spento":"✓ Riacceso"}</div><div class="su">${fmtT(l.created_at)} · ${esc(S.ops.find(o=>o.id===l.operatore_id)?.nome||"")}${l.nota?` · ${esc(l.nota)}`:""}</div></div></div>`;
       const lv=level(a,l.valore);
@@ -1799,6 +1816,7 @@ async function viewAltro(sub){
 `;
     return;
   }
+  if(!sub && isIsp()) return viewHomeIspettore();
   if(sub==="rapporto") return viewRapporto();
   if(sub.startsWith("fornitori")) return viewFornitori(sub.split("~")[1]);
   const t = sub==="prezzi" ? "Controllo prezzi" : (ALTRO.find(a=>a.k===sub)?.t || "Altro");
@@ -1831,7 +1849,7 @@ async function viewAltro(sub){
     c.innerHTML = `<div class="list">${r.map(n=>`<div class="row"><div class="grow"><div class="ti">${esc(n.origine)} <span class="chip ${n.stato==="chiusa"?"ok":"bad"}">${n.stato}</span></div>
       <div>${esc(n.descrizione)}</div><div class="su">${fmtDT(n.created_at)} · ${esc(opName(n.aperta_da))}${n.trattamento?` · Trattamento: ${esc(n.trattamento)}`:""}${n.verifica?` · Verifica: ${esc(n.verifica)}`:""}</div></div>
       ${resp?`<button class="btn sm sec" data-id="${n.id}">Gestisci</button>${delBtn(n.id)}`:""}</div>`).join("")||`<div class="muted">Nessuna non conformità.</div>`}</div>
-      ${resp?"":`<p class="muted">Solo il responsabile può gestire e chiudere le non conformità.</p>`}`;
+      ${resp||isIsp()?"":`<p class="muted">Solo il responsabile può gestire e chiudere le non conformità.</p>`}`;
     c.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>{const n=r.find(x=>x.id===b.dataset.id);
       const m=modal(`<h3>${esc(n.origine)}</h3><p>${esc(n.descrizione)}</p>
       <div class="field"><label>2. Trattamento (cosa è stato fatto)</label><textarea id="tr">${esc(n.trattamento||"")}</textarea></div>
@@ -1848,7 +1866,7 @@ async function viewAltro(sub){
     c.innerHTML=`<div class="list">${r.map(s=>{const st=stScad(s); return `<div class="row"><div class="grow"><div class="ti">${esc(s.descrizione)}</div>
       <div class="su">${esc(s.categoria)} · ogni ${s.frequenza_giorni} gg · ultima: ${s.ultima_data?fmtD(s.ultima_data):"mai registrata"}</div></div>
       <span class="chip ${st}">${st==="bad"?"scaduta":st==="warn"?"entro 14 gg":"ok"} · ${s.ultima_data?fmtD(prossima(s)):"da fare"}</span>
-      <button class="btn sm ok" data-id="${s.id}">Fatto</button></div>`;}).join("")}</div>`;
+      ${isIsp()?"":`<button class="btn sm ok" data-id="${s.id}">Fatto</button>`}</div>`;}).join("")}</div>`;
     c.querySelectorAll("[data-id]").forEach(b=>b.onclick=()=>{const s=r.find(x=>x.id===b.dataset.id);
       const m=modal(`<h3>${esc(s.descrizione)}</h3><div class="field"><label>Data</label><input type="date" id="dt" value="${isoDate(new Date())}"></div>
       <div class="field"><label>Esito</label><select id="es"><option>Regolare</option><option>Con anomalie</option></select></div>
@@ -1868,8 +1886,8 @@ async function viewAltro(sub){
       rq = fIds.length? rq.or(`lotti.ilike.${like},prodotti.ilike.${like},ddt.ilike.${like},fornitore_id.in.(${fIds.join(",")})`) : rq.or(`lotti.ilike.${like},prodotti.ilike.${like},ddt.ilike.${like}`);
       const [ric, prod] = await Promise.all([q(rq), q(sb.from("produzioni").select("*").or(`lotti.ilike.${like},nome.ilike.${like}`).order("prodotta_il",{ascending:false}).limit(200))]);
       const att=prod.filter(p=>p.stato==="attivo");
-      $("#out").innerHTML = `${att.length?`<div class="banner bad">${att.length} preparazioni ancora in frigo contengono “${esc(s)}”: isolale.</div>
-        <button class="btn bad" id="richiamo">Avvia richiamo lotto (apre non conformità)</button>`:""}
+      $("#out").innerHTML = `${att.length?`<div class="banner bad">${att.length} preparazioni ancora in frigo contengono “${esc(s)}”${isIsp()?"":": isolale"}.</div>
+        ${isIsp()?"":`<button class="btn bad" id="richiamo">Avvia richiamo lotto (apre non conformità)</button>`}`:""}
         <h2>Arrivi (${ric.length})</h2>`+tab(["Data","Fornitore","Prodotti","Lotti","DDT","Esito"],ric.map(x=>[fmtDT(x.created_at),fo.find(f=>f.id===x.fornitore_id)?.ragione_sociale||"",x.prodotti||"",x.lotti||"",x.ddt||"",x.esito]))
         +`<h2>Preparazioni (${prod.length})</h2>`+tab(["Preparata","Preparazione","Lotti","Scadenza","Stato"],prod.map(p=>[fmtDT(p.prodotta_il),p.nome,p.lotti||"",p.scade_il?fmtDT(p.scade_il):"",p.stato]));
       $("#richiamo")?.addEventListener("click",async()=>{ await apriNC("Richiamo lotto", `Richiamo per “${s}”. Preparazioni coinvolte: ${att.map(p=>p.nome+" del "+fmtD(p.prodotta_il)).join("; ")}. Isolare i prodotti; se servito al pubblico compilare MOD10 per l'ASL.`);
