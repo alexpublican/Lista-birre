@@ -1937,9 +1937,9 @@ const ADMIN = {
     {k:"limite",l:"Limite di allarme (°C)",type:"number",req:1},{k:"sonda_id",l:"ID sonda Shelly (quando arriva)"},{k:"attivo",l:"Attivo",type:"bool"}],
     line:r=>`n. ${r.numero} · ${r.nome}`, sub:r=>`${r.zona} · ${r.tipo} · limite ${r.limite} °C${r.sonda_id?" · sonda "+r.sonda_id:""}`},
   operatori:{t:"Operatori", order:["nome"], fields:[
-    {k:"nome",l:"Nome",req:1},{k:"pin",l:"PIN (4 cifre) – non si vede: scrivilo solo per cambiarlo",pin:1},{k:"ruolo",l:"Ruolo",type:"select",opts:["cucina","sala","responsabile","ispettore"]},
+    {k:"nome",l:"Nome",req:1},{k:"pin",l:"PIN (4 cifre)",pin:1},{k:"ruolo",l:"Ruolo",type:"select",opts:["cucina","sala","responsabile","ispettore"]},
     {k:"attestato_scadenza",l:"Scadenza attestato alimentarista",type:"date"},{k:"attivo",l:"Attivo",type:"bool"}],
-    line:r=>r.nome, sub:r=>`${r.ruolo}${r.attestato_scadenza?" · attestato fino al "+fmtD(r.attestato_scadenza):""}${r.attivo?"":" · disattivato"}`},
+    line:r=>r.nome, sub:r=>`${r.ruolo}${r.pin?" · PIN "+r.pin:""}${r.attestato_scadenza?" · attestato fino al "+fmtD(r.attestato_scadenza):""}${r.attivo?"":" · disattivato"}`},
   pulizie_attivita:{t:"Piano pulizie", order:["ordine"], fields:[
     {k:"area",l:"Area",req:1},{k:"descrizione",l:"Cosa pulire",req:1},{k:"prodotto",l:"Prodotto"},{k:"dosaggio",l:"Dosaggio"},{k:"metodo",l:"Come"},
     {k:"frequenza",l:"Frequenza",type:"select",opts:["giornaliera","settimanale","mensile"]},{k:"ordine",l:"Ordine",type:"number"},{k:"attivo",l:"Attivo",type:"bool"}],
@@ -1969,6 +1969,8 @@ async function viewPannello(sub){
   app.innerHTML = header(`${IC[sub]||""} ${cfg.t}`,"#pannello")+`<button class="btn" id="nw">+ Aggiungi</button><div id="ls" style="margin-top:12px"></div>`;
   let qy=sb.from(sub).select(sub==="operatori"? "id,nome,ruolo,attestato_scadenza,attivo,created_at" : "*"); cfg.order.forEach(o=>qy=qy.order(o));
   const rows=await q(qy);
+  // PIN: li vede solo il responsabile (letti a parte, la colonna è nascosta a tutti gli altri)
+  if(sub==="operatori"){ const {data:P}=await sb.rpc("gc_pin_operatori"); (P||[]).forEach(x=>{ const r=rows.find(z=>z.id===x.id); if(r) r.pin=x.pin; }); }
   const riga=r=>`<div class="row" data-id="${r.id}" style="cursor:pointer"><div class="grow"><div class="ti">${esc(cfg.line(r))}</div><div class="su">${esc(cfg.sub(r))}</div></div><span class="muted">›</span></div>`;
   const gk={preparazioni:"reparto",pulizie_attivita:"area",apparecchi:"zona",scadenze:"categoria"}[sub];
   const gruppi = gk? [...new Set(rows.map(r=>r[gk]||"—"))] : null;
