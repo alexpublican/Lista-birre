@@ -133,6 +133,23 @@ h2{font-size:19px;margin:22px 0 10px}
 .chk .box{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:var(--okbg);color:var(--ok);font-weight:800}
 .chk.no .box{background:var(--bad);color:#fff}
 .fridges{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+/* Frigo: riepilogo + zone a schede */
+.fstat{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.fstat button{border:2px solid transparent;background:var(--card);border-radius:14px;padding:10px 6px;text-align:center;box-shadow:0 1px 2px #0002;cursor:pointer;font:inherit;color:inherit}
+.fstat button.on{border-color:var(--ink,#3b2a1a)}
+.fstat b{display:block;font-size:26px;line-height:1.1} .fstat span{font-size:12px;color:var(--mute);font-weight:600}
+.fstat .ok b{color:var(--ok)} .fstat .todo b{color:#b7791f} .fstat .bad b{color:var(--bad)} .fstat .off b{color:#888}
+.zona{background:var(--card);border-radius:16px;box-shadow:0 1px 3px #0002;margin-bottom:14px;overflow:hidden}
+.zona>.zh{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#f6f2ea;border-bottom:1px solid var(--line)}
+.zona>.zh .zt{font-weight:800;font-size:17px;flex:1} .zona>.zh .zs{font-size:13px;color:var(--mute);font-weight:600}
+.frow{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:12px 14px;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.zona .frow:first-of-type{border-top:0}
+.frow .nb{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:#bbb;font-size:16px}
+.frow .fn{font-weight:700;line-height:1.2} .frow .fs{font-size:12.5px;color:var(--mute);margin-top:2px;line-height:1.3}
+.frow .ft{font-size:22px;font-weight:800;text-align:right;white-space:nowrap} .frow .ft small{display:block;font-size:11.5px;font-weight:600;color:var(--mute)}
+.frow.ok .nb{background:var(--ok)} .frow.warn .nb{background:#e0a526} .frow.bad .nb{background:var(--bad)} .frow.todo .nb{background:#fff;color:#b7791f;border:2px dashed #d9b36a} .frow.off .nb{background:#aaa}
+.frow.ok .ft{color:var(--ok)} .frow.warn .ft{color:#b7791f} .frow.bad .ft{color:var(--bad)} .frow.off{opacity:.65}
+.frow .pill{font-size:13px;font-weight:800;padding:6px 10px;border-radius:999px;background:#fbf1dc;color:#8a5a00}
 .fr{border:0;text-align:left;background:var(--card);border-radius:14px;padding:14px;box-shadow:0 1px 2px #0002;border-left:8px solid #ccc;cursor:pointer}
 .fr.todo{border-left-color:#bbb;background:#fff;outline:2px dashed #c9bfae;outline-offset:-2px} .fr.todo .v{color:var(--mute)}
 .fr.off{border-left-color:#999;background:#ecebe8;opacity:.8} .fr.off .v{color:var(--mute)}
@@ -1468,21 +1485,38 @@ async function vediFoto(path){
 }
 
 // ====== FRIGO ======
-async function viewFrigo(numero){
+async function viewFrigo(numero, filtro=""){
   if(numero && /^r\d+$/.test(numero)) return viewRegistroFrigo(numero.slice(1));
-  app.innerHTML = header("Frigo e congelatori")+`<div id="tst" style="margin-bottom:10px"></div><div id="c"></div>`;
+  app.innerHTML = header("Frigo e congelatori")+`<div id="tst"></div><div id="c"></div>`;
   const fr = await fridgeStatus();
-  const mancano=fr.filter(f=>f.daFare);
-  $("#tst").innerHTML = isIsp()? `<div class="banner">Tocca un frigo o congelatore per vedere il suo registro temperature.</div>` : mancano.length
-    ? `<div class="banner warn">📝 Da compilare oggi: <b>${mancano.length}</b> su ${fr.filter(f=>!f.spento).length}. Tocca ogni apparecchio e inserisci la temperatura letta.</div>`
-    : `<div class="banner ok">✓ Temperature di oggi tutte registrate.</div>`;
-  const zone=[...new Set(fr.map(f=>f.zona))];
-  $("#c").innerHTML = zone.map(z=>`<h2>${esc(z)}</h2><div class="fridges">${fr.filter(f=>f.zona===z).map(f=>`
-    <button class="fr ${f.daFare?"todo":f.lv}" data-id="${f.id}"><div class="n">n. ${f.numero} · limite ≤ ${f.limite} °C${f.tipo==="bevande"?" · bevande":""}</div>
-    ${f.auto? `<div class="n" style="font-weight:800;color:${f.muta?"var(--bad)":"var(--ok)"}">${f.muta?"⚠️ Sonda non risponde: registra a mano":"📡 Automatico: non serve registrare"}</div>`:""}
-    <div class="nm">${esc(f.nome)}</div><div class="v">${f.spento? "⏻ spento" : f.daFare? "da compilare" : Number(f.last.valore).toFixed(1)+" °C"}</div>
-    <div class="n">${f.spento? (f.spento_dal?`dal ${fmtD(f.spento_dal)}`:"") : f.daFare? (f.last?`ultima: ${Number(f.last.valore).toFixed(1)} °C, ${ago(f.last.created_at)}`:"nessuna lettura") : (f.last.origine==="sonda"?"📡 ":"")+ago(f.last.created_at)+" · "+livelloNome(f,f.last.valore)}</div></button>`).join("")}</div>`).join("");
-  app.querySelectorAll(".fr").forEach(b=>b.onclick=()=>{ const f=fr.find(x=>x.id===b.dataset.id); if(isIsp()) return location.hash="#frigo/r"+f.numero; f.spento? apparecchioSpento(f) : lettura(f); });
+  const stato = f => f.spento?"off" : f.daFare?"todo" : f.lv==="bad"?"bad" : f.lv==="warn"?"warn" : f.lv==="ok"?"ok" : "todo";
+  const conta = k => fr.filter(f=>stato(f)===k || (k==="bad" && stato(f)==="warn")).length;
+  const draw=()=>{
+    $("#tst").innerHTML = (isIsp()? `<div class="banner" style="margin-bottom:12px">Tocca un apparecchio per vedere il suo registro temperature.</div>` : "")+
+      `<div class="fstat">${[["ok","OK"],["todo","Da fare"],["bad","Allarme"],["off","Spenti"]].map(([k,t])=>`<button class="${k} ${filtro===k?"on":""}" data-f="${k}"><b>${conta(k)}</b><span>${t}</span></button>`).join("")}</div>`+
+      (filtro?`<div class="muted" style="margin:-6px 2px 12px">Filtro: <b>${{ok:"OK",todo:"da fare",bad:"in allarme",off:"spenti"}[filtro]}</b> · <a href="#" id="tutti">mostra tutti</a></div>`:"");
+    const vis = fr.filter(f=>!filtro || stato(f)===filtro || (filtro==="bad" && stato(f)==="warn"));
+    const ORD=["Cucina","Tavola fredda","Bar","Cantina","Magazzino"];
+    const zone=[...new Set(vis.map(f=>f.zona||"Altro"))].sort((a,b)=>(ORD.indexOf(a)+1||99)-(ORD.indexOf(b)+1||99));
+    const tipoNome = f => f.tipo==="congelatore"?"Congelatore":f.tipo==="bevande"?"Bevande":"Frigo";
+    const riga = f => { const st=stato(f);
+      const sub = [tipoNome(f)+` · ≤ ${gradi(f.limite)}`,
+        f.spento? `spento${f.spento_dal?" dal "+fmtD(f.spento_dal):""}` :
+        f.auto? (f.muta? "⚠️ sonda muta: registra a mano" : "📡 automatico") :
+        !f.daFare? "" : f.last? `ultima ${ago(f.last.created_at)}` : "mai registrato"].filter(Boolean).join(" · ");
+      const destra = f.spento? `<div class="ft">⏻</div>` :
+        f.daFare? `<span class="pill">Da fare</span>` :
+        `<div class="ft">${Number(f.last.valore).toFixed(1).replace(".",",")}°<small>${f.last.origine==="sonda"?"📡 ":""}${ago(f.last.created_at)}</small></div>`;
+      return `<button class="frow ${st}" data-id="${f.id}"><span class="nb">${f.numero}</span><span><div class="fn">${esc(f.nome)}</div><div class="fs">${sub}</div></span>${destra}</button>`; };
+    $("#c").innerHTML = !vis.length? `<div class="hint">Nessun apparecchio in questo filtro.</div>` : zone.map(z=>{ const L=vis.filter(f=>(f.zona||"Altro")===z);
+      const daFare=L.filter(f=>f.daFare).length, allarmi=L.filter(f=>["bad","warn"].includes(stato(f))).length;
+      return `<div class="zona"><div class="zh"><span class="zt">${esc(z)}</span><span class="zs">${L.length} app.${daFare?` · <span style="color:#b7791f">${daFare} da fare</span>`:""}${allarmi?` · <span style="color:var(--bad)">${allarmi} allarme</span>`:""}</span></div>
+        ${L.sort((a,b)=>a.numero-b.numero).map(riga).join("")}</div>`; }).join("");
+    $("#tst").querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{ filtro = filtro===b.dataset.f? "" : b.dataset.f; draw(); });
+    $("#tutti")?.addEventListener("click",e=>{ e.preventDefault(); filtro=""; draw(); });
+    app.querySelectorAll(".frow").forEach(b=>b.onclick=()=>{ const f=fr.find(x=>x.id===b.dataset.id); if(isIsp()) return location.hash="#frigo/r"+f.numero; f.spento? apparecchioSpento(f) : lettura(f); });
+  };
+  draw();
   // aperto dal QR dell'etichetta sul frigo (#frigo/7): apro subito la lettura di quell'apparecchio
   if(numero){ const a=fr.find(f=>String(f.numero)===String(numero)); if(isIsp() && a) return location.hash="#frigo/r"+a.numero; history.replaceState(null,"","#frigo"); if(a) (a.spento? apparecchioSpento(a) : lettura(a)); }
 }
