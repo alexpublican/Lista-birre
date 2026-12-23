@@ -278,6 +278,8 @@ async function viewSonde(){
     q(sb.from("sonde_gateway").select("*").order("visto",{ascending:false}))
   ]);
   const assoc = m => A.find(a=>(a.sonda_id||"").toUpperCase()===m);
+  // nascondo i dispositivi mai associati e muti da più di un giorno (telefoni o sonde di passaggio)
+  for(let i=S_.length-1;i>=0;i--) if(!assoc(S_[i].mac) && Date.now()-new Date(S_[i].visto).getTime() > 864e5) S_.splice(i,1);
   const recente = v => Date.now()-new Date(v).getTime() < 20*60e3;
   $("#c").innerHTML = `
   <h3 style="margin:0 0 8px">Prese Shelly (ricevitori)</h3>
