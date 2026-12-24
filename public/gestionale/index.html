@@ -285,6 +285,28 @@ function labelHTML(p){
   <div class="pie"><div class="cod">${esc(p.codice||((p.reparto==="panini"?"P":p.reparto==="sala"?"S":"C")+"-····"))}</div>
   <div class="qr${p.codice?"":" vuoto"}">${p.codice?qrSVG(linkCodice(p.codice)):""}</div></div></div>`;
 }
+// ====== BACKUP DEI DATI (file da conservare su iCloud o PC) ======
+async function viewBackup(){
+  app.innerHTML = header("💾 Backup dei dati","#pannello")+`<div id="c"><div class="muted">Carico…</div></div>`;
+  const {data:ub}=await sb.from("impostazioni").select("valore").eq("chiave","ultimo_backup").maybeSingle();
+  const quando=ub?.valore? new Date(ub.valore) : null, vecchio=!quando || Date.now()-quando.getTime() > 7*864e5;
+  $("#c").innerHTML = `<div class="banner ${vecchio?"warn":"ok"}" style="margin-bottom:14px">${quando?`Ultimo backup: <b>${fmtDT(quando.toISOString())}</b>`:"Nessun backup scaricato finora."}${vecchio?" Scaricane uno nuovo.":""}</div>
+  <p>Il file contiene <b>tutti i dati</b> del gestionale: temperature, produzioni ed etichette, pulizie, ricevimenti, fornitori e prezzi, non conformità, manutenzioni, operatori e impostazioni.</p>
+  <ol style="padding-left:20px;line-height:1.5"><li>Tocca <b>Scarica backup</b>.</li><li>Salvalo in <b>File → iCloud Drive</b> (es. in una cartella "Backup gestionale"), oppure mandalo per mail a te stesso.</li><li>Fallo <b>una volta a settimana</b>: dopo 7 giorni ti arriva un promemoria tra gli avvisi.</li></ol>
+  <p class="muted">Se un giorno i dati andassero persi, da questo file si ripristina tutto.</p>
+  <button class="btn ok big" id="dl">💾 Scarica backup</button><div id="esito" style="margin-top:12px"></div>`;
+  $("#dl").onclick=async()=>{ const b=$("#dl"); b.disabled=true; b.textContent="Preparo il file…";
+    try{ const {data,error}=await sb.rpc("gc_esporta_backup"); if(error) throw new Error(error.message);
+      const nome=`backup-gestionale-cassina-${isoDate(new Date())}.json`;
+      const blob=new Blob([JSON.stringify(data)],{type:"application/json"});
+      const n=Object.values(data.tabelle||{}).reduce((t,x)=>t+(x?.length||0),0);
+      const url=URL.createObjectURL(blob), a=document.createElement("a"); a.href=url; a.download=nome; document.body.appendChild(a); a.click(); a.remove();
+      $("#esito").innerHTML=`<div class="banner ok">✓ Backup pronto: <b>${nome}</b> (${n} righe, ${Math.max(1,Math.round(blob.size/1024))} KB). Se il download non è partito, <a href="${url}" download="${nome}">tocca qui</a>.</div>`;
+      b.textContent="💾 Scarica di nuovo";
+    }catch(e){ $("#esito").innerHTML=`<div class="banner bad">Backup non riuscito: ${esc(e.message||e)}</div>`; b.textContent="💾 Scarica backup"; }
+    b.disabled=false; };
+}
+
 // ====== SONDE AUTOMATICHE (Inkbird / Shelly) lette dalla presa Shelly che fa da ricevitore ======
 async function viewSonde(){
   app.innerHTML = header("📡 Sonde automatiche","#pannello")+`<div id="c"><div class="muted">Carico…</div></div>`;
@@ -1064,6 +1086,10 @@ async function raccogliAvvisi(){
   const pul = await puliziePending();
   pul.scadute.forEach(i=>add("warn","🧽",`Pulizia in ritardo: ${i.descrizione}`,`${i.area} · ${i.frequenza} · ${i.last?"ultima volta "+fmtDT(i.last.created_at):"mai registrata"}`,"#pulizie"));
   // il responsabile vede sempre anche le sanificazioni periodiche il giorno in cui sono da fare
+  // backup dei dati: promemoria al responsabile se l'ultimo è di più di 7 giorni fa
+  if(isResp()){ const {data:ub}=await sb.from("impostazioni").select("valore").eq("chiave","ultimo_backup").maybeSingle();
+    const quando=ub?.valore? new Date(ub.valore) : null;
+    if(!quando || Date.now()-quando.getTime() > 7*864e5) add("warn","💾","Backup dei dati da fare",quando?`Ultimo backup il ${fmtD(quando.toISOString())}: scaricane uno nuovo`:"Non hai ancora scaricato nessun backup dei dati","#pannello/backup"); }
   if(isResp()) pul.items.filter(i=>i.scadenzaId && i.dovuta && !i.scaduta).forEach(i=>add("warn","🧽",`Da fare oggi: ${i.descrizione}`,`${i.area} · ${i.frequenza}${i.last?` · ultima volta ${fmtD(i.last.created_at)}`:""}`,"#pulizie"));
   // dalle 23: compiti del giorno ancora da registrare
   if(oraPromemoria()){ const c=await compitiDelGiorno();
@@ -1995,8 +2021,9 @@ async function viewPannello(sub){
   if(sub==="stampante") return viewStampante();
   if(sub==="etichette-frigo") return viewEtichetteFrigo();
   if(sub==="sonde") return viewSonde();
+  if(sub==="backup") return viewBackup();
   if(!sub || !ADMIN[sub]){
-    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/sonde'">📡 Sonde temperatura automatiche</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
+    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/sonde'">📡 Sonde temperatura automatiche</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/backup'">💾 Backup dei dati</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
     statoZebra().then(z=>{ const e=$("#zst"); if(e) e.textContent=z.collegata?"· collegata":"· non collegata"; });
     Object.keys(ADMIN).forEach(async k=>{ const {count}=await sb.from(k).select("id",{count:"exact",head:true}); const e=$("#n_"+k); if(e && count!=null) e.textContent=`${count} voci`; });
     return;
