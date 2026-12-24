@@ -289,10 +289,10 @@ function labelHTML(p){
 async function viewBackup(){
   app.innerHTML = header("💾 Backup dei dati","#pannello")+`<div id="c"><div class="muted">Carico…</div></div>`;
   const {data:ub}=await sb.from("impostazioni").select("valore").eq("chiave","ultimo_backup").maybeSingle();
-  const quando=ub?.valore? new Date(ub.valore) : null, vecchio=!quando || Date.now()-quando.getTime() > 7*864e5;
+  const quando=ub?.valore? new Date(ub.valore) : null, vecchio=!quando || Date.now()-quando.getTime() > 30*864e5;
   $("#c").innerHTML = `<div class="banner ${vecchio?"warn":"ok"}" style="margin-bottom:14px">${quando?`Ultimo backup: <b>${fmtDT(quando.toISOString())}</b>`:"Nessun backup scaricato finora."}${vecchio?" Scaricane uno nuovo.":""}</div>
   <p>Il file contiene <b>tutti i dati</b> del gestionale: temperature, produzioni ed etichette, pulizie, ricevimenti, fornitori e prezzi, non conformità, manutenzioni, operatori e impostazioni.</p>
-  <ol style="padding-left:20px;line-height:1.5"><li>Tocca <b>Scarica backup</b>.</li><li>Salvalo in <b>File → iCloud Drive</b> (es. in una cartella "Backup gestionale"), oppure mandalo per mail a te stesso.</li><li>Fallo <b>una volta a settimana</b>: dopo 7 giorni ti arriva un promemoria tra gli avvisi.</li></ol>
+  <ol style="padding-left:20px;line-height:1.5"><li>Tocca <b>Scarica backup</b>.</li><li>Salvalo in <b>File → iCloud Drive</b> (es. in una cartella "Backup gestionale"), oppure mandalo per mail a te stesso.</li><li>Fallo <b>una volta al mese</b>: dopo 30 giorni ti arriva un promemoria tra gli avvisi.</li></ol>
   <p class="muted">Se un giorno i dati andassero persi, da questo file si ripristina tutto.</p>
   <button class="btn ok big" id="dl">💾 Scarica backup</button><div id="esito" style="margin-top:12px"></div>`;
   $("#dl").onclick=async()=>{ const b=$("#dl"); b.disabled=true; b.textContent="Preparo il file…";
@@ -1086,10 +1086,10 @@ async function raccogliAvvisi(){
   const pul = await puliziePending();
   pul.scadute.forEach(i=>add("warn","🧽",`Pulizia in ritardo: ${i.descrizione}`,`${i.area} · ${i.frequenza} · ${i.last?"ultima volta "+fmtDT(i.last.created_at):"mai registrata"}`,"#pulizie"));
   // il responsabile vede sempre anche le sanificazioni periodiche il giorno in cui sono da fare
-  // backup dei dati: promemoria al responsabile se l'ultimo è di più di 7 giorni fa
+  // backup dei dati: promemoria al responsabile se l'ultimo è di più di 30 giorni fa
   if(isResp()){ const {data:ub}=await sb.from("impostazioni").select("valore").eq("chiave","ultimo_backup").maybeSingle();
     const quando=ub?.valore? new Date(ub.valore) : null;
-    if(!quando || Date.now()-quando.getTime() > 7*864e5) add("warn","💾","Backup dei dati da fare",quando?`Ultimo backup il ${fmtD(quando.toISOString())}: scaricane uno nuovo`:"Non hai ancora scaricato nessun backup dei dati","#pannello/backup"); }
+    if(!quando || Date.now()-quando.getTime() > 30*864e5) add("warn","💾","Backup dei dati da fare",quando?`Ultimo backup il ${fmtD(quando.toISOString())}: scaricane uno nuovo`:"Non hai ancora scaricato nessun backup dei dati","#pannello/backup"); }
   if(isResp()) pul.items.filter(i=>i.scadenzaId && i.dovuta && !i.scaduta).forEach(i=>add("warn","🧽",`Da fare oggi: ${i.descrizione}`,`${i.area} · ${i.frequenza}${i.last?` · ultima volta ${fmtD(i.last.created_at)}`:""}`,"#pulizie"));
   // dalle 23: compiti del giorno ancora da registrare
   if(oraPromemoria()){ const c=await compitiDelGiorno();
