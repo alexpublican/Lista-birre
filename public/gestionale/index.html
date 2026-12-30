@@ -285,6 +285,39 @@ function labelHTML(p){
   <div class="pie"><div class="cod">${esc(p.codice||((p.reparto==="panini"?"P":p.reparto==="sala"?"S":"C")+"-····"))}</div>
   <div class="qr${p.codice?"":" vuoto"}">${p.codice?qrSVG(linkCodice(p.codice)):""}</div></div></div>`;
 }
+// ====== CHIUSURE PER FERIE (impostate dal responsabile) ======
+async function viewChiusure(){
+  app.innerHTML = header("🏖 Chiusura per ferie","#pannello")+`<div id="c"><div class="muted">Carico…</div></div>`;
+  const oggi=isoDate(new Date()), ieri=isoDate(new Date(Date.now()-864e5));
+  const [L, att] = await Promise.all([q(sb.from("chiusure").select("*").gte("al", isoDate(new Date(Date.now()-365*864e5))).order("dal",{ascending:false})), chiusuraAttiva(true)]);
+  const prossime=L.filter(c=>c.al>=oggi), passate=L.filter(c=>c.al<oggi);
+  const d = x => fmtD(x+"T12:00:00");
+  const riga = c => { const ora=c.dal<=oggi && c.al>=oggi;
+    return `<div class="row" style="padding:12px 14px"><div class="grow"><div class="ti">${d(c.dal)} → ${d(c.al)} ${ora?`<span class="chip ok" style="margin-left:6px">in corso</span>`:c.dal>oggi?`<span class="chip" style="margin-left:6px">programmata</span>`:""}</div>
+      <div class="su">${esc(c.nota||"Chiusura")} · ${Math.round((new Date(c.al)-new Date(c.dal))/864e5)+1} giorni</div></div>
+      ${c.al>=oggi? `<button class="btn sm ${ora?"ok":"sec"}" data-x="${c.id}">${ora?"Riapri oggi":"Annulla"}</button>`:""}</div>`; };
+  $("#c").innerHTML = `${att? `<div class="banner" style="margin-bottom:14px;background:#e8f1fb;border-color:#b9d3ef">${testoChiusura(att)}.</div>`:""}
+  <p style="margin-top:0">Durante la chiusura il gestionale <b>non chiede</b> temperature manuali, pulizie, prodotti in scadenza e manutenzioni, e non manda promemoria.
+  <b>Restano attive le sonde automatiche</b>: registrano da sole e, se un frigo va fuori temperatura o una sonda smette di rispondere, l'avviso arriva lo stesso.
+  Nel rapporto ATS/NAS la chiusura compare e giustifica i giorni senza registrazioni.</p>
+  <div class="blocco" style="padding-bottom:14px"><h3 style="margin-top:0">Nuova chiusura</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><div class="field" style="flex:1;min-width:140px"><label>Dal</label><input type="date" id="cd" value="${oggi}"></div>
+    <div class="field" style="flex:1;min-width:140px"><label>Al (compreso)</label><input type="date" id="ca" value="${isoDate(new Date(Date.now()+7*864e5))}"></div></div>
+    <div class="field"><label>Motivo</label><input id="cn" value="Ferie"></div>
+    <button class="btn ok big" id="salva">🏖 Imposta chiusura</button></div>
+  ${prossime.length? `<h3>In corso e programmate</h3><div class="list" style="margin-bottom:14px">${prossime.map(riga).join("")}</div>`:""}
+  ${passate.length? `<h3>Ultimi 12 mesi</h3><div class="list">${passate.map(riga).join("")}</div>`:""}`;
+  $("#salva").onclick=async()=>{ const dal=$("#cd").value, al=$("#ca").value;
+    if(!dal||!al) return toast("Scegli le date",true); if(al<dal) return toast("La data di fine è prima di quella di inizio",true);
+    if(L.some(c=>c.dal<=al && c.al>=dal)) return toast("Si sovrappone a una chiusura già impostata",true);
+    await q(sb.from("chiusure").insert({dal, al, nota:$("#cn").value.trim()||null, operatore_id:S.op.id}));
+    CHIUSURA.t=0; toast("Chiusura impostata"); viewChiusure(); };
+  $("#c").querySelectorAll("[data-x]").forEach(b=>b.onclick=async()=>{ const c=L.find(x=>String(x.id)===b.dataset.x);
+    if(c.dal>=oggi) await q(sb.from("chiusure").delete().eq("id",c.id));        // non ancora iniziata (o iniziata oggi): la tolgo
+    else await q(sb.from("chiusure").update({al:ieri}).eq("id",c.id));          // in corso: finisce ieri, da oggi si riapre
+    CHIUSURA.t=0; toast(c.dal>oggi?"Chiusura annullata":"Locale riaperto"); viewChiusure(); });
+}
+
 // ====== BACKUP DEI DATI (file da conservare su iCloud o PC) ======
 async function viewBackup(){
   app.innerHTML = header("💾 Backup dei dati","#pannello")+`<div id="c"><div class="muted">Carico…</div></div>`;
@@ -569,7 +602,18 @@ function header(title, back="#home"){
 }
 
 // ====== DATI COMUNI ======
+// ====== CHIUSURA DEL LOCALE (ferie): niente compiti né promemoria, restano solo le sonde automatiche ======
+let CHIUSURA={t:0, v:null};
+async function chiusuraAttiva(forza){
+  if(!forza && Date.now()-CHIUSURA.t < 60e3) return CHIUSURA.v;
+  const oggi=isoDate(new Date());
+  const {data}=await sb.from("chiusure").select("*").lte("dal",oggi).gte("al",oggi).order("al",{ascending:false}).limit(1);
+  CHIUSURA={t:Date.now(), v:(data||[])[0]||null}; return CHIUSURA.v;
+}
+const testoChiusura = c => `🏖 Locale chiuso${c.nota?` (${esc(c.nota)})`:""} dal ${fmtD(c.dal+"T12:00:00")} al ${fmtD(c.al+"T12:00:00")}`;
+
 async function fridgeStatus(){
+  const ch = await chiusuraAttiva();
   const app_ = await q(sb.from("apparecchi").select("*").eq("attivo",true).order("numero"));
   const since = new Date(Date.now()-3*864e5).toISOString();
   const lett = await q(sb.from("letture").select("apparecchio_id,valore,created_at,origine").gte("created_at",since).order("created_at",{ascending:false}).limit(2000));
@@ -578,7 +622,7 @@ async function fridgeStatus(){
   // daFare = nessuna lettura dalla mezzanotte di oggi: a mezzanotte i frigo tornano da compilare, a qualsiasi ora sia stata presa la lettura del giorno prima
   // spento = apparecchio fermo (vuoto, in pulizia, fuori stagione): niente temperature da registrare e niente allarmi
   // auto = frigo con sonda automatica; muta = la sonda non manda letture da più di 2 ore (va registrato a mano)
-  return app_.map(a=>({...a, auto: !!a.sonda_id && !a.spento, muta: !!a.sonda_id && !a.spento && (!lastSonda[a.id] || Date.now()-new Date(lastSonda[a.id].created_at).getTime() > 2*36e5), last:last[a.id]||null, lv: a.spento? "off" : last[a.id]? level(a,last[a.id].valore):"none", daFare: !a.spento && (!last[a.id] || new Date(last[a.id].created_at)<g0)}));
+  return app_.map(a=>({...a, auto: !!a.sonda_id && !a.spento, muta: !!a.sonda_id && !a.spento && (!lastSonda[a.id] || Date.now()-new Date(lastSonda[a.id].created_at).getTime() > 2*36e5), last:last[a.id]||null, lv: a.spento? "off" : last[a.id]? level(a,last[a.id].valore):"none", daFare: !ch && !a.spento && (!last[a.id] || new Date(last[a.id].created_at)<g0)}));
 }
 function level(a, v){
   v=Number(v);
@@ -656,7 +700,8 @@ async function viewHome(){
   const cuc = prodOggi.filter(p=>p.reparto==="cucina").length;
   const pan = prodOggi.filter(p=>p.reparto==="panini").length;
   const sal = prodOggi.filter(p=>p.reparto==="sala").length;
-  $("#ban").innerHTML = pannelloAvvisi(avv);
+  const chi = await chiusuraAttiva();
+  $("#ban").innerHTML = (chi? `<div class="banner" style="margin-bottom:10px;background:#e8f1fb;border-color:#b9d3ef">${testoChiusura(chi)}. Non ci sono compiti da fare: le temperature dei frigo con sonda si registrano da sole.</div>`:"") + pannelloAvvisi(avv);
   setTimeout(async()=>{ await avvisoScaduti(); promemoriaSera(); }, 400);
   let tiles=[
     {h:"#produzione",ic:"🍲",t:"Produzione cucina",s:`${cuc} etichette oggi`},
@@ -993,7 +1038,7 @@ async function compitiDelGiorno(){
   return {frigo: fr.filter(f=>f.daFare), pulizie: pul.items.filter(i=>(i.frequenza==="giornaliera" || i.scadenzaId) && i.dovuta && !i.fattaOggi)};
 }
 async function promemoriaSera(forza){
-  if(!S.op || $("#mbg") || !oraPromemoria()) return;
+  if(!S.op || $("#mbg") || !oraPromemoria() || await chiusuraAttiva()) return;
   if(!forza){ let ult=0; try{ ult=Number(localStorage.getItem("gc_prom_"+S.op.id)||0); }catch(e){} if(Date.now()-ult < 60*60e3) return; }
   const c=await compitiDelGiorno(); if(!c.frigo.length && !c.pulizie.length) return;
   if($("#mbg") || !["","#home"].includes(location.hash)) return;
@@ -1064,7 +1109,7 @@ function legaChiusura(root, dopo){
 }
 // Avviso a comparsa sulla home: prodotti scaduti, da chiudere subito (al massimo ogni 2 ore per dispositivo)
 async function avvisoScaduti(){
-  if(!S.op || $("#mbg")) return;
+  if(!S.op || $("#mbg") || await chiusuraAttiva()) return;
   let ultimo=0; try{ ultimo=Number(localStorage.getItem("gc_avv_scad_"+S.op.id)||0); }catch(e){}
   if(Date.now()-ultimo < 2*3600e3) return;
   const scad=(await prodottiInScadenza()).filter(p=>new Date(p.scade_il)<new Date());
@@ -1083,6 +1128,7 @@ async function raccogliAvvisi(){
   fr.filter(f=>f.lv==="bad").forEach(f=>add("bad","🌡️",`Frigo n.${f.numero} in allarme`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
   fr.filter(f=>f.muta).forEach(f=>add("warn","📡",`Sonda del frigo n.${f.numero} non risponde`,`${f.nome} · nessuna lettura automatica da più di 2 ore: registra a mano e controlla sonda e presa Shelly`,"#frigo"));
   fr.filter(f=>f.lv==="warn").forEach(f=>add("warn","🌡️",`Frigo n.${f.numero} da controllare`,`${f.nome} · ${f.last.valore} °C alle ${fmtT(f.last.created_at)}`,"#frigo"));
+  if(await chiusuraAttiva()) return out;   // chiuso per ferie: restano solo gli allarmi delle temperature
   const pul = await puliziePending();
   pul.scadute.forEach(i=>add("warn","🧽",`Pulizia in ritardo: ${i.descrizione}`,`${i.area} · ${i.frequenza} · ${i.last?"ultima volta "+fmtDT(i.last.created_at):"mai registrata"}`,"#pulizie"));
   // il responsabile vede sempre anche le sanificazioni periodiche il giorno in cui sono da fare
@@ -1746,7 +1792,7 @@ function viewRapporto(){
 }
 async function datiRapporto(dal, alInc){
   const al=new Date(alInc.getTime()+864e5), A=dal.toISOString(), B=al.toISOString();
-  const [ops, app_, temp, letFuori, prod, ric, forn, pulA, pulR, nc, sca, scaR, preps] = await Promise.all([
+  const [ops, app_, temp, letFuori, prod, ric, forn, pulA, pulR, nc, sca, scaR, preps, chiu] = await Promise.all([
     q(sb.from("operatori").select("id,nome,ruolo,attestato_scadenza,attivo,created_at").order("nome")),
     q(sb.from("apparecchi").select("*").eq("attivo",true).order("numero")),
     q(sb.rpc("gc_rapporto_temperature",{p_dal:A,p_al:B})),
@@ -1759,10 +1805,11 @@ async function datiRapporto(dal, alInc){
     q(sb.from("non_conformita").select("*").or(`and(created_at.gte.${A},created_at.lt.${B}),stato.neq.chiusa`).order("created_at")),
     q(sb.from("scadenze").select("*").eq("attivo",true).order("categoria")),
     q(sb.from("scadenze_registro").select("*").gte("data",isoDate(dal)).lte("data",isoDate(alInc)).order("data")),
-    q(sb.from("preparazioni").select("nome,reparto,allergeni").eq("attivo",true).order("reparto").order("nome"))
+    q(sb.from("preparazioni").select("nome,reparto,allergeni").eq("attivo",true).order("reparto").order("nome")),
+    q(sb.from("chiusure").select("*").lte("dal",isoDate(alInc)).gte("al",isoDate(dal)).order("dal"))
   ]);
   const fuori = letFuori.filter(l=>{ const a=app_.find(x=>x.id===l.apparecchio_id); return a && level(a,l.valore)!=="ok"; });
-  return {dal, alInc, generato:new Date(), da:S.op?.nome||"", ops, app_, temp, fuori, nLetture:letFuori.length, prod, ric, forn, pulA, pulR, nc, sca, scaR, preps};
+  return {dal, alInc, generato:new Date(), da:S.op?.nome||"", ops, app_, temp, fuori, nLetture:letFuori.length, prod, ric, forn, pulA, pulR, nc, sca, scaR, preps, chiu};
 }
 function htmlRapporto(R, email){
   const op=id=>R.ops.find(o=>o.id===id)?.nome||"", ap=id=>R.app_.find(a=>a.id===id);
@@ -1777,6 +1824,10 @@ function htmlRapporto(R, email){
   sez.push({t:"Sintesi del periodo", n:"", h: email
     ? T(["Voce","Valore"],[["Giorni con letture temperature",`${giorniConLett} su ${giorniPer}`],["Letture temperature",R.nLetture],["Letture fuori limite",R.fuori.length],["Produzioni registrate",R.prod.length],["Consegne controllate",`${R.ric.length} (${respinti} respinte)`],["Pulizie registrate",R.pulR.length],["Non conformità",`${R.nc.length} (${ncAperte} aperte)`],["Scadenze superate (manutenzioni, analisi…)",scaSup],["Attestati alimentaristi validi",`${R.ops.filter(o=>o.attivo&&attOk(o)).length} su ${R.ops.filter(o=>o.attivo).length}`]])
     : `<div class="kpi"><div><b>${giorniConLett}/${giorniPer}</b>giorni con temperature</div><div><b>${R.fuori.length}</b>letture fuori limite</div><div><b>${R.prod.length}</b>produzioni</div><div><b>${R.ric.length}</b>consegne (${respinti} respinte)</div><div><b>${R.pulR.length}</b>pulizie registrate</div><div><b>${ncAperte}</b>NC aperte su ${R.nc.length}</div><div><b>${scaSup}</b>scadenze superate</div><div><b>${R.ops.filter(o=>o.attivo&&attOk(o)).length}/${R.ops.filter(o=>o.attivo).length}</b>attestati validi</div></div>`});
+  // chiusure del locale nel periodo: giustificano i giorni senza registrazioni
+  if(R.chiu?.length){ const gg=c=>Math.round((new Date(c.al)-new Date(c.dal))/864e5)+1;
+    sez.push({t:"Chiusure del locale (ferie)", n:R.chiu.length, h:T(["Dal","Al","Giorni","Motivo"], R.chiu.map(c=>[fmtD(c.dal+"T12:00:00"),fmtD(c.al+"T12:00:00"),gg(c),c.nota||"Chiusura"]))
+      +`<p style="font-size:13px;color:#666;margin:6px 0 0">Nei giorni di chiusura il locale non opera: non sono previste produzioni, pulizie e letture manuali. I frigo con sonda automatica continuano a registrare la temperatura.</p>`}); }
   sez.push({t:"Personale e attestati alimentaristi", n:R.ops.filter(o=>o.attivo).length, h:T(["Nome","Ruolo","Attestato"], R.ops.filter(o=>o.attivo).map(o=>[o.nome,o.ruolo,o.attestato_scadenza?(attOk(o)?"valido fino al ":"SCADUTO il ")+fmtD(o.attestato_scadenza):"non inserito"]))});
   sez.push({t:"Frigoriferi e congelatori", n:R.app_.length, h:T(["N.","Nome","Zona","Tipo","Impostato °C","Limite °C"], R.app_.map(a=>[a.numero,a.nome,a.zona,a.tipo,a.setpoint,a.limite]))});
   sez.push({t:"Temperature: riepilogo giornaliero", n:R.temp.length, h:T(["Giorno","Apparecchio","Letture","Min °C","Max °C","Esito"], R.temp.map(t=>{ const a=ap(t.apparecchio_id); return [fmtD(t.giorno+"T12:00:00"),a?`n.${a.numero} ${a.nome}`:"",t.n,t.minimo,t.massimo,a?livelloNome(a,t.massimo):""]; }))});
@@ -1828,6 +1879,7 @@ async function puliziePending(){
     items.push({id:"s:"+x.id, scadenzaId:x.id, area:x.area_pulizie, descrizione:x.descrizione, frequenza:`ogni ${x.frequenza_giorni} giorni`, prodotto:x.note||"",
       last: r? {created_at:r.created_at, operatore_id:r.operatore_id} : x.ultima_data? {created_at:x.ultima_data+"T12:00:00", operatore_id:null} : null,
       fattaOggi, dovuta: !fattaOggi && (!x.ultima_data || p<domani), scaduta: !fattaOggi && !!x.ultima_data && p<startDay()}); });
+  if(await chiusuraAttiva()) items.forEach(i=>{ i.dovuta=false; i.scaduta=false; });   // chiuso per ferie: nessuna pulizia da fare
   return {items, todo: items.filter(i=>i.dovuta).length, scadute: items.filter(i=>i.scaduta)};
 }
 async function viewPulizie(){
@@ -2022,8 +2074,9 @@ async function viewPannello(sub){
   if(sub==="etichette-frigo") return viewEtichetteFrigo();
   if(sub==="sonde") return viewSonde();
   if(sub==="backup") return viewBackup();
+  if(sub==="chiusure") return viewChiusure();
   if(!sub || !ADMIN[sub]){
-    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/sonde'">📡 Sonde temperatura automatiche</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/backup'">💾 Backup dei dati</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
+    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/sonde'">📡 Sonde temperatura automatiche</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/chiusure'">🏖 Chiusura per ferie</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/backup'">💾 Backup dei dati</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
     statoZebra().then(z=>{ const e=$("#zst"); if(e) e.textContent=z.collegata?"· collegata":"· non collegata"; });
     Object.keys(ADMIN).forEach(async k=>{ const {count}=await sb.from(k).select("id",{count:"exact",head:true}); const e=$("#n_"+k); if(e && count!=null) e.textContent=`${count} voci`; });
     return;
