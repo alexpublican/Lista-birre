@@ -305,6 +305,7 @@ async function viewChiusure(){
     <div class="field" style="flex:1;min-width:140px"><label>Al (compreso)</label><input type="date" id="ca" value="${isoDate(new Date(Date.now()+7*864e5))}"></div></div>
     <div class="field"><label>Motivo</label><input id="cn" value="Ferie"></div>
     <button class="btn ok big" id="salva">🏖 Imposta chiusura</button></div>
+  <button class="btn sec big" style="margin-bottom:14px" onclick="location.hash='#pannello/svuota'">🗑 Prima di chiudere: svuota il fresco</button>
   ${prossime.length? `<h3>In corso e programmate</h3><div class="list" style="margin-bottom:14px">${prossime.map(riga).join("")}</div>`:""}
   ${passate.length? `<h3>Ultimi 12 mesi</h3><div class="list">${passate.map(riga).join("")}</div>`:""}`;
   $("#salva").onclick=async()=>{ const dal=$("#cd").value, al=$("#ca").value;
@@ -316,6 +317,43 @@ async function viewChiusure(){
     if(c.dal>=oggi) await q(sb.from("chiusure").delete().eq("id",c.id));        // non ancora iniziata (o iniziata oggi): la tolgo
     else await q(sb.from("chiusure").update({al:ieri}).eq("id",c.id));          // in corso: finisce ieri, da oggi si riapre
     CHIUSURA.t=0; toast(c.dal>oggi?"Chiusura annullata":"Locale riaperto"); viewChiusure(); });
+}
+
+// ====== SVUOTA IL FRESCO: chiude in un colpo solo le produzioni ancora in frigo (es. prima delle ferie) ======
+async function viewSvuota(){
+  app.innerHTML = header("🗑 Svuota il fresco","#pannello")+`<div id="c"><div class="muted">Carico…</div></div>`;
+  const L = await q(sb.from("produzioni").select("id,codice,nome,reparto,tipo,prodotta_il,scade_il,quantita,unita").eq("stato","attivo").order("reparto").order("prodotta_il"));
+  const REP=[["cucina","🍲 Cucina"],["panini","🥪 Panini"],["sala","🍋 Sala"]];
+  const gelo = p => ["congelato","gelo"].includes(p.tipo);
+  let reparti=new Set(REP.map(r=>r[0])), conGelo=false;
+  const sel=new Set();
+  const ricalcola=()=>{ sel.clear(); L.forEach(p=>{ if(reparti.has(p.reparto) && (conGelo || !gelo(p))) sel.add(p.id); }); };
+  ricalcola();
+  const draw=()=>{
+    const vis=L.filter(p=>reparti.has(p.reparto) && (conGelo || !gelo(p)));
+    $("#c").innerHTML = !L.length? `<div class="banner ok">✓ Non c'è niente in frigo: nessuna produzione aperta.</div>` : `
+    <p style="margin-top:0">Chiude insieme tutte le produzioni ancora aperte, con data e ora di adesso. Restano nello storico come <b>buttate</b> (o <b>finite</b>).</p>
+    <div class="field"><label>1. Reparti</label><div class="seg" id="rp">${REP.map(([k,t])=>`<button data-r="${k}" class="${reparti.has(k)?"on":""}">${t} (${L.filter(p=>p.reparto===k && (conGelo||!gelo(p))).length})</button>`).join("")}</div></div>
+    <div class="field"><label>2. Prodotti congelati</label><div class="seg" id="gl"><button data-g="0" class="${conGelo?"":"on"}">Lasciali in freezer</button><button data-g="1" class="${conGelo?"on":""}">Butta anche quelli</button></div></div>
+    <div class="field"><label>3. Controlla l'elenco (togli la spunta a quello che resta)</label></div>
+    ${REP.filter(([k])=>reparti.has(k)).map(([k,t])=>{ const R=vis.filter(p=>p.reparto===k); return R.length? `<div class="zona"><div class="zh"><span class="zt">${t}</span><span class="zs">${R.filter(p=>sel.has(p.id)).length} su ${R.length}</span></div>
+      ${R.map(p=>`<label class="row" style="padding:10px 14px;cursor:pointer;border-top:1px solid var(--line)"><input type="checkbox" data-id="${p.id}" ${sel.has(p.id)?"checked":""} style="width:22px;height:22px;margin-right:10px;flex:none">
+        <div class="grow"><div class="ti">${esc(p.nome)}</div><div class="su">${esc(p.codice||"")} · ${esc(TIPI_PROD[p.tipo]||p.tipo)} · del ${fmtD(p.prodotta_il)}${p.quantita?` · ${p.quantita} ${esc(p.unita||"")}`:""}</div></div></label>`).join("")}</div>`:""; }).join("") || `<div class="hint">Niente da chiudere con queste scelte.</div>`}
+    <div style="display:flex;gap:10px;margin-top:6px;position:sticky;bottom:10px">
+      <button class="btn sec" id="fin" style="flex:1" ${sel.size?"":"disabled"}>✓ Finiti (${sel.size})</button>
+      <button class="btn bad" id="but" style="flex:2" ${sel.size?"":"disabled"}>🗑 Butta ${sel.size} prodott${sel.size===1?"o":"i"}</button></div>`;
+    $("#c").querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{ const k=b.dataset.r; reparti.has(k)?reparti.delete(k):reparti.add(k); ricalcola(); draw(); });
+    $("#c").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{ conGelo=b.dataset.g==="1"; ricalcola(); draw(); });
+    $("#c").querySelectorAll("[data-id]").forEach(c=>c.onchange=()=>{ c.checked?sel.add(c.dataset.id):sel.delete(c.dataset.id); draw(); });
+    const chiudi=async stato=>{ const n=sel.size;
+      if(!confirm(`${stato==="eliminato"?"Buttare":"Segnare come finiti"} ${n} prodotti? Non si torna indietro.`)) return;
+      const ids=[...sel], ora=new Date().toISOString();
+      for(let i=0;i<ids.length;i+=100) await q(sb.from("produzioni").update({stato, chiusa_il:ora}).in("id",ids.slice(i,i+100)));
+      toast(`${n} prodotti ${stato==="eliminato"?"buttati":"segnati come finiti"}`); viewSvuota(); };
+    $("#but")?.addEventListener("click",()=>chiudi("eliminato"));
+    $("#fin")?.addEventListener("click",()=>chiudi("consumato"));
+  };
+  draw();
 }
 
 // ====== BACKUP DEI DATI (file da conservare su iCloud o PC) ======
@@ -2075,8 +2113,9 @@ async function viewPannello(sub){
   if(sub==="sonde") return viewSonde();
   if(sub==="backup") return viewBackup();
   if(sub==="chiusure") return viewChiusure();
+  if(sub==="svuota") return viewSvuota();
   if(!sub || !ADMIN[sub]){
-    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/sonde'">📡 Sonde temperatura automatiche</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/chiusure'">🏖 Chiusura per ferie</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/backup'">💾 Backup dei dati</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
+    app.innerHTML = header("Pannello operativo")+`<button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/stampante'">🖨 Stampante etichette <span id="zst" class="muted" style="font-weight:600"></span></button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/etichette-frigo'">🏷 Etichette frigo e congelatori</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/sonde'">📡 Sonde temperatura automatiche</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/chiusure'">🏖 Chiusura per ferie</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/svuota'">🗑 Svuota il fresco (fine servizio / ferie)</button><button class="btn sec big" style="margin-bottom:12px" onclick="location.hash='#pannello/backup'">💾 Backup dei dati</button><div class="grid-btns">${Object.entries(ADMIN).map(([k,v])=>`<button class="pbtn" onclick="location.hash='#pannello/${k}'">${IC[k]||"⚙"} ${esc(v.t)}<small id="n_${k}">&nbsp;</small></button>`).join("")}</div>`;
     statoZebra().then(z=>{ const e=$("#zst"); if(e) e.textContent=z.collegata?"· collegata":"· non collegata"; });
     Object.keys(ADMIN).forEach(async k=>{ const {count}=await sb.from(k).select("id",{count:"exact",head:true}); const e=$("#n_"+k); if(e && count!=null) e.textContent=`${count} voci`; });
     return;
